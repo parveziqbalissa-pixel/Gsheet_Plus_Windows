@@ -104,7 +104,9 @@ class SyncEngine(private val ws: Workspace, private val gateway: SheetsGateway) 
 
             // ----- columns -----
             var idCol = header.indexOf(ID_HEADER)
-            var nextColumn = width
+            // New columns go right after the last column that holds anything - not after the grid's empty columns
+            // (a new Sheet has 26 empty ones, which used to push the data out to column AB).
+            var nextColumn = maxOf(header.size, values.maxOfOrNull { it.size } ?: 0)
             if (idCol < 0) {
                 idCol = nextColumn++
                 ops.cells[0 to idCol] = ID_HEADER
@@ -125,7 +127,7 @@ class SyncEngine(private val ws: Workspace, private val gateway: SheetsGateway) 
                 val known = col.sheetName
                 val wanted = known ?: col.name
                 val here = col.sheetIndex?.takeIf { it in header.indices && it !in used && header[it] == wanted }
-                var idx = here ?: header.indices.firstOrNull { it !in used && header[it] == wanted }
+                var idx = here ?: if (wanted.isBlank()) null else header.indices.firstOrNull { it !in used && header[it] == wanted }
                 if (idx == null && known != null) idx = header.indices.firstOrNull { it !in used && header[it] == col.name }
                 if (idx != null) {
                     used += idx
@@ -150,6 +152,7 @@ class SyncEngine(private val ws: Workspace, private val gateway: SheetsGateway) 
                     val at = nextColumn++
                     used += at
                     sheetIndex[col.id] = at
+                    if (col.name.isBlank()) col.name = "Column ${at + 1}"   // a blank header could not be told apart in the Sheet
                     ops.cells[0 to at] = col.name
                     col.sheetName = col.name
                 }
