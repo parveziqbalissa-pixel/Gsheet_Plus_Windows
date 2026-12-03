@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -93,6 +94,7 @@ private fun kindFor(files: List<Path>): Triple<ColumnType, String, String> {
     return when {
         mimes.all { it.startsWith("image/") } -> Triple(ColumnType.PICTURE, "Pictures", "Pictures")
         mimes.all { it.startsWith("audio/") } -> Triple(ColumnType.AUDIO, "Recordings", "Recordings")
+        mimes.all { it.startsWith("video/") } -> Triple(ColumnType.VIDEO, "Videos", "Videos")
         else -> Triple(ColumnType.FILE, "Files", "Files")
     }
 }

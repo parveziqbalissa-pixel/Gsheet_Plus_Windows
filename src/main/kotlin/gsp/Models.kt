@@ -14,13 +14,14 @@ enum class ColumnType(val label: String) {
     PICTURE("Picture"),
     FILE("File"),
     AUDIO("Audio"),
+    VIDEO("Video"),
     CALC("Formula"),
     RATING("Rating"),
     SIGNATURE("Signature"),
     ;
 
     /** Pictures, files and recordings: the cell holds one name per line; the Drive links are kept per attachment. */
-    val isAttachment: Boolean get() = this == PICTURE || this == FILE || this == AUDIO || this == SIGNATURE
+    val isAttachment: Boolean get() = this == PICTURE || this == FILE || this == AUDIO || this == VIDEO || this == SIGNATURE
 
     companion object {
         fun fromName(name: String): ColumnType = entries.firstOrNull { it.name == name } ?: TEXT

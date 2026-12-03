@@ -396,6 +396,14 @@ private fun SettingsScreen(c: Controller, onBack: () -> Unit) {
             }
         }
         HorizontalDivider()
+        Text("Size of pictures you add", style = MaterialTheme.typography.titleMedium)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(1024 to "Small (1024 px)", 1600 to "Medium (1600 px)", 2400 to "Large (2400 px)", 0 to "Original").forEach { (px, label) ->
+                FilterChip(selected = c.pictureMaxSide.value == px, onClick = { c.setPictureMaxSide(px) }, label = { Text(label) })
+            }
+        }
+        Text("New pictures are shrunk before they are saved and uploaded, so they take much less space. Videos are added as they are (this PC does not shrink videos).", style = MaterialTheme.typography.bodySmall)
+        HorizontalDivider()
         Text("Report letterhead", style = MaterialTheme.typography.titleMedium)
         val header = c.reportHeader.value
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {

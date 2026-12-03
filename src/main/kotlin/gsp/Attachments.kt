@@ -53,6 +53,12 @@ fun mimeOf(file: File): String = java.net.URLConnection.guessContentTypeFromName
     "m4a" -> "audio/mp4"
     "wav" -> "audio/wav"
     "pdf" -> "application/pdf"
+    "mp4", "m4v" -> "video/mp4"
+    "mov" -> "video/quicktime"
+    "avi" -> "video/x-msvideo"
+    "mkv" -> "video/x-matroska"
+    "webm" -> "video/webm"
+    "3gp" -> "video/3gpp"
     else -> "application/octet-stream"
 }
 
@@ -130,16 +136,21 @@ fun AttachmentDialog(c: Controller, tableId: Long, rowId: Long, column: GridColu
     fun add() {
         val chooser = JFileChooser()
         chooser.isMultiSelectionEnabled = true
-        chooser.dialogTitle = "Choose ${if (column.type == ColumnType.PICTURE) "pictures" else if (column.type == ColumnType.AUDIO) "recordings" else "files"}"
+        chooser.dialogTitle = "Choose ${if (column.type == ColumnType.PICTURE) "pictures" else if (column.type == ColumnType.AUDIO) "recordings" else if (column.type == ColumnType.VIDEO) "videos" else "files"}"
         if (chooser.showOpenDialog(null) != JFileChooser.APPROVE_OPTION) return
-        var added = 0
-        var skipped = 0
-        for (f in chooser.selectedFiles) {
-            val mime = mimeOf(f)
-            if (!attachmentFits(mime, column)) { skipped++; continue }
-            if (c.edit(tableId) { c.ws.addAttachmentFile(tableId, rowId, column.id, f.toPath(), mime) }) added++ else skipped++
+        val picked = chooser.selectedFiles.map { it.toPath() }
+        val finish: (List<java.nio.file.Path>) -> Unit = { paths ->
+            var added = 0
+            var skipped = 0
+            for (p in paths) {
+                val mime = mimeOf(p.toFile())
+                if (!attachmentFits(mime, column)) { skipped++; continue }
+                if (c.edit(tableId) { c.ws.addAttachmentFile(tableId, rowId, column.id, p, mime) }) added++ else skipped++
+            }
+            c.say("Added $added" + if (skipped > 0) ", skipped $skipped (wrong kind of file)" else "")
         }
-        c.say("Added $added" + if (skipped > 0) ", skipped $skipped (wrong kind of file)" else "")
+        // Pictures can be cropped before they are added.
+        if (column.type == ColumnType.PICTURE) c.cropImages(picked, finish) else finish(picked)
     }
 
     var drawing by remember { mutableStateOf(false) }

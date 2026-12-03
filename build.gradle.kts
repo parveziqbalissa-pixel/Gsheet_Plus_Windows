@@ -7,7 +7,7 @@ plugins {
 }
 
 group = "com.gsheetplus"
-version = "0.26.0"
+version = "0.27.0"
 
 dependencies {
     implementation(compose.desktop.currentOs)

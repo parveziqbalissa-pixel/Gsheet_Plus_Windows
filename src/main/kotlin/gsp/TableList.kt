@@ -209,6 +209,7 @@ fun typeGlyph(type: ColumnType): String = when (type) {
     ColumnType.PICTURE -> "🖼"
     ColumnType.FILE -> "📄"
     ColumnType.AUDIO -> "🎵"
+    ColumnType.VIDEO -> "🎬"
     ColumnType.CALC -> "Σ"
     ColumnType.RATING -> "★"
     ColumnType.SIGNATURE -> "✍"

@@ -31,7 +31,7 @@ import java.io.File
 import java.nio.file.Path
 
 object Version {
-    const val NAME = "0.26.0"
+    const val NAME = "0.27.0"
 }
 
 fun main(args: Array<String>) {
@@ -94,6 +94,7 @@ private fun runApp(startFiles: List<String>) = application {
                     Box(Modifier.weight(1f).fillMaxWidth()) {
                         if (controller.locked.value) LockScreen(controller) else App(controller)
                         if (!controller.locked.value) SendToDialog(controller)
+                        if (!controller.locked.value) CropHost(controller)
                     }
                     val toast = controller.toast.value
                     if (toast != null) {

@@ -55,7 +55,7 @@ data class ViewOptions(
 )
 
 fun opsFor(type: ColumnType): List<FilterOp> = when (type) {
-    ColumnType.TEXT, ColumnType.LIST, ColumnType.PHONE, ColumnType.ADDRESS, ColumnType.PICTURE, ColumnType.FILE, ColumnType.AUDIO, ColumnType.SIGNATURE ->
+    ColumnType.TEXT, ColumnType.LIST, ColumnType.PHONE, ColumnType.ADDRESS, ColumnType.PICTURE, ColumnType.FILE, ColumnType.AUDIO, ColumnType.VIDEO, ColumnType.SIGNATURE ->
         listOf(FilterOp.CONTAINS, FilterOp.EQUALS, FilterOp.IS_EMPTY, FilterOp.NOT_EMPTY)
     ColumnType.NUMBER, ColumnType.CALC, ColumnType.RATING, ColumnType.DATE, ColumnType.TIME ->
         listOf(FilterOp.EQUALS, FilterOp.GREATER, FilterOp.LESS, FilterOp.IS_EMPTY, FilterOp.NOT_EMPTY)

@@ -220,15 +220,19 @@ fun GridScreen(c: Controller, tableId: Long, onBack: () -> Unit) {
     }
 
     fun pasteMedia(col: GridColumn, rowId: Long, media: PastedMedia) {
-        var added = 0
-        var skipped = 0
-        for (p in media.paths) {
-            val mime = mimeFromName(p.fileName.toString())
-            if (!attachmentFits(mime, col)) { skipped++; continue }
-            if (c.edit(tableId) { c.ws.addAttachmentFile(tableId, rowId, col.id, p, mime) }) added++ else skipped++
+        val finish: (List<java.nio.file.Path>) -> Unit = { paths ->
+            var added = 0
+            var skipped = 0
+            for (p in paths) {
+                val mime = mimeFromName(p.fileName.toString())
+                if (!attachmentFits(mime, col)) { skipped++; continue }
+                if (c.edit(tableId) { c.ws.addAttachmentFile(tableId, rowId, col.id, p, mime) }) added++ else skipped++
+            }
+            media.cleanUp()
+            c.say(if (added > 0) "Pasted $added ${if (added == 1) "item" else "items"}" + (if (skipped > 0) ", skipped $skipped" else "") else "Nothing fits this column")
         }
-        media.cleanUp()
-        c.say(if (added > 0) "Pasted $added ${if (added == 1) "item" else "items"}" + (if (skipped > 0) ", skipped $skipped" else "") else "Nothing fits this column")
+        // Pasted or dropped pictures can be cropped first.
+        if (col.type == ColumnType.PICTURE) c.cropImages(media.paths, finish) else finish(media.paths)
     }
 
     fun pasteAtSelection() {
@@ -984,7 +988,7 @@ private fun DataRow(
                             when {
                                 names.isEmpty() -> "+ Add"
                                 names.size == 1 -> names[0]
-                                else -> "${names.size} ${if (col.type == ColumnType.PICTURE) "pictures" else if (col.type == ColumnType.AUDIO) "recordings" else "files"}"
+                                else -> "${names.size} ${if (col.type == ColumnType.PICTURE) "pictures" else if (col.type == ColumnType.AUDIO) "recordings" else if (col.type == ColumnType.VIDEO) "videos" else "files"}"
                             } + if (pending > 0) " (on this PC)" else "",
                             style = style.copy(color = if (names.isEmpty()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary),
                             maxLines = 1, overflow = TextOverflow.Ellipsis,

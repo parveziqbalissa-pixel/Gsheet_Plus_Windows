@@ -220,7 +220,7 @@ class SheetsApi(private val auth: GoogleAuth) : SheetsGateway {
             requests += mapOf("deleteDimension" to mapOf("range" to mapOf("sheetId" to sheetId, "dimension" to "COLUMNS", "startIndex" to c, "endIndex" to c + 1)))
         }
         for ((c, kind) in ops.formats) {
-            val isNote = kind == "FILE" || kind == "AUDIO" || kind == "PICTURE" || kind == "SIGNATURE"
+            val isNote = kind == "FILE" || kind == "AUDIO" || kind == "VIDEO" || kind == "PICTURE" || kind == "SIGNATURE"
             if (!isNote) {
                 val format = when (kind) {
                     "DATE" -> mapOf("numberFormat" to mapOf("type" to "DATE", "pattern" to "yyyy-mm-dd"))

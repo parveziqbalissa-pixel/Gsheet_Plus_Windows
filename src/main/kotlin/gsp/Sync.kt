@@ -180,7 +180,7 @@ class SyncEngine(private val ws: Workspace, private val gateway: SheetsGateway) 
                     val p = plan.columns.getOrNull(i) ?: continue
                     // A column with a "<name> preview" column next to it holds pictures.
                     val noted = when (read.columnTypes[i]) {
-                        "FILE" -> ColumnType.FILE; "AUDIO" -> ColumnType.AUDIO; "PICTURE" -> ColumnType.PICTURE
+                        "FILE" -> ColumnType.FILE; "AUDIO" -> ColumnType.AUDIO; "PICTURE" -> ColumnType.PICTURE; "VIDEO" -> ColumnType.VIDEO
                         "SIGNATURE" -> ColumnType.SIGNATURE; else -> null
                     }
                     val kind = noted ?: if (p.type == ColumnType.TEXT && header.contains(previewHeader(p.name))) ColumnType.PICTURE else p.type
@@ -232,12 +232,12 @@ class SyncEngine(private val ws: Workspace, private val gateway: SheetsGateway) 
             // and the app's column type follows it.
             fun kindToType(kind: String): ColumnType? = when (kind) {
                 "DATE" -> ColumnType.DATE; "TIME" -> ColumnType.TIME; "FILE" -> ColumnType.FILE
-                "AUDIO" -> ColumnType.AUDIO; "PICTURE" -> ColumnType.PICTURE; "SIGNATURE" -> ColumnType.SIGNATURE
+                "AUDIO" -> ColumnType.AUDIO; "PICTURE" -> ColumnType.PICTURE; "SIGNATURE" -> ColumnType.SIGNATURE; "VIDEO" -> ColumnType.VIDEO
                 else -> null
             }
             val switchable = setOf(
                 ColumnType.TEXT, ColumnType.NUMBER, ColumnType.DATE, ColumnType.TIME,
-                ColumnType.FILE, ColumnType.AUDIO, ColumnType.PICTURE, ColumnType.SIGNATURE,
+                ColumnType.FILE, ColumnType.AUDIO, ColumnType.VIDEO, ColumnType.PICTURE, ColumnType.SIGNATURE,
             )
             for (col in table.columns) {
                 val idx = sheetIndex[col.id] ?: continue
@@ -248,7 +248,7 @@ class SyncEngine(private val ws: Workspace, private val gateway: SheetsGateway) 
                     else -> read.columnTypes[idx].orEmpty()
                 }
                 val appKind = when (col.type) {
-                    ColumnType.DATE, ColumnType.TIME, ColumnType.FILE, ColumnType.AUDIO, ColumnType.PICTURE, ColumnType.SIGNATURE -> col.type.name
+                    ColumnType.DATE, ColumnType.TIME, ColumnType.FILE, ColumnType.AUDIO, ColumnType.VIDEO, ColumnType.PICTURE, ColumnType.SIGNATURE -> col.type.name
                     else -> ""
                 }
                 if (col.fmt != sheetKind) {

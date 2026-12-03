@@ -115,7 +115,7 @@ object SheetImport {
                 else -> ""
             }
 
-            ColumnType.LIST, ColumnType.PHONE, ColumnType.ADDRESS, ColumnType.PICTURE, ColumnType.FILE, ColumnType.AUDIO, ColumnType.SIGNATURE -> when (raw) {
+            ColumnType.LIST, ColumnType.PHONE, ColumnType.ADDRESS, ColumnType.PICTURE, ColumnType.FILE, ColumnType.AUDIO, ColumnType.VIDEO, ColumnType.SIGNATURE -> when (raw) {
                 is String -> raw.trim()
                 is Boolean -> raw.toString().uppercase()
                 is Number -> formatNumber(raw.toDouble())

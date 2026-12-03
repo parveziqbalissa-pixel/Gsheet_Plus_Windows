@@ -31,12 +31,21 @@ class Controller(private val scope: CoroutineScope) {
     val dark = mutableStateOf(settings.dark)
     val syncSeconds = mutableStateOf(settings.syncSeconds)
     val pictureRows = mutableStateOf(settings.pictureRows)
+    val pictureMaxSide = mutableStateOf(settings.pictureMaxSide.also { MediaOptions.maxSide = it })
+
+    fun setPictureMaxSide(value: Int) {
+        pictureMaxSide.value = value
+        MediaOptions.maxSide = value
+        settings.pictureMaxSide = value
+        settings.save()
+    }
 
     /** Locked with a PIN until [unlock] succeeds. */
     val locked = mutableStateOf(settings.pinHash != null)
     val hasPin = mutableStateOf(settings.pinHash != null)
     val quickAdd = mutableStateOf(false)
     /** Files sent from Windows Explorer ("Send to") that wait for the user to choose where they go. */
+    val cropJob = mutableStateOf<CropJob?>(null)
     val incoming = mutableStateOf<List<java.nio.file.Path>>(emptyList())
 
     /** Set by the open table: receives files dropped on the window. */

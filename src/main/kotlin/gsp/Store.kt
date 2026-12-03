@@ -218,8 +218,13 @@ class Workspace(val dir: Path) {
     fun createTable(name: String, withStarter: Boolean = true): Long = synchronized(lock) {
         val table = TableData(nextTableId++, name.trim().ifEmpty { "New table" })
         if (withStarter) {
-            table.columns += Col(table.newId(), "Name", ColumnType.TEXT)
-            table.columns += Col(table.newId(), "Notes", ColumnType.TEXT)
+            // One column of each everyday kind, so a new table is ready for notes, pictures, files, voice and video.
+            table.columns += Col(table.newId(), "Date", ColumnType.DATE)
+            table.columns += Col(table.newId(), "Description", ColumnType.TEXT)
+            table.columns += Col(table.newId(), "Picture", ColumnType.PICTURE)
+            table.columns += Col(table.newId(), "File", ColumnType.FILE)
+            table.columns += Col(table.newId(), "Audio", ColumnType.AUDIO)
+            table.columns += Col(table.newId(), "Video", ColumnType.VIDEO)
             repeat(3) { table.rows += Row(table.newId()) }
         }
         tableList += table
@@ -715,7 +720,22 @@ class Workspace(val dir: Path) {
     }
 
     /** Adds a file from this PC to a Picture, File or Audio cell. */
-    fun addAttachmentFile(tableId: Long, rowId: Long, columnId: Long, source: Path, mime: String): Boolean = synchronized(lock) {
+    fun addAttachmentFile(tableId: Long, rowId: Long, columnId: Long, source: Path, mime: String): Boolean {
+        // Pictures are shrunk first (outside the lock, it can take a moment).
+        val isSignature = synchronized(lock) { find(tableId)?.columns?.firstOrNull { it.id == columnId }?.type == ColumnType.SIGNATURE }
+        if (!isSignature && MediaOptions.maxSide > 0 && ImageTools.canShrink(mime)) {
+            val small = ImageTools.shrink(source, MediaOptions.maxSide)
+            if (small != null) {
+                val label = source.fileName.toString().substringBeforeLast('.') + ".jpg"
+                val ok = addAttachmentNow(tableId, rowId, columnId, small, "image/jpeg", label)
+                runCatching { Files.deleteIfExists(small) }
+                return ok
+            }
+        }
+        return addAttachmentNow(tableId, rowId, columnId, source, mime, source.fileName.toString())
+    }
+
+    private fun addAttachmentNow(tableId: Long, rowId: Long, columnId: Long, source: Path, mime: String, label: String): Boolean = synchronized(lock) {
         val table = find(tableId) ?: return false
         val row = table.rows.firstOrNull { it.id == rowId } ?: return false
         val col = table.columns.firstOrNull { it.id == columnId } ?: return false
@@ -723,7 +743,6 @@ class Workspace(val dir: Path) {
         val ext = source.fileName.toString().substringAfterLast('.', "").let { if (it.isEmpty()) "" else ".$it" }
         val target = filesDir.resolve(UUID.randomUUID().toString() + ext)
         runCatching { Files.copy(source, target) }.getOrElse { return false }
-        val label = source.fileName.toString()
         val lines = attachmentLinks(row.values[columnId].orEmpty())
         var name = label
         var n = 2

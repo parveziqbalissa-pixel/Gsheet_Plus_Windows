@@ -45,7 +45,7 @@ fun convertForColumn(cell: ClipCell, column: GridColumn): String? {
         ColumnType.CHECKBOX -> value.lowercase().takeIf { it.isEmpty() || it == "true" || it == "false" }
         ColumnType.LIST -> value.takeIf { it.isEmpty() || it in column.listItems }
         ColumnType.RATING -> if (value.isEmpty()) "" else parseNumber(value)?.takeIf { it in 0.0..5.0 }?.let { formatNumber(Math.round(it).toDouble()) }
-        ColumnType.PICTURE, ColumnType.FILE, ColumnType.AUDIO, ColumnType.CALC, ColumnType.SIGNATURE -> null
+        ColumnType.PICTURE, ColumnType.FILE, ColumnType.AUDIO, ColumnType.VIDEO, ColumnType.CALC, ColumnType.SIGNATURE -> null
     }
 }
 
@@ -53,6 +53,7 @@ fun convertForColumn(cell: ClipCell, column: GridColumn): String? {
 fun attachmentFits(mime: String, column: GridColumn): Boolean = !column.locked && when (column.type) {
     ColumnType.PICTURE, ColumnType.SIGNATURE -> mime.startsWith("image/")
     ColumnType.AUDIO -> mime.startsWith("audio/")
+    ColumnType.VIDEO -> mime.startsWith("video/")
     ColumnType.FILE -> true
     else -> false
 }
