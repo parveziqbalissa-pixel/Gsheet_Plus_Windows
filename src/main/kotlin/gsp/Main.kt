@@ -31,7 +31,7 @@ import java.io.File
 import java.nio.file.Path
 
 object Version {
-    const val NAME = "0.25.0"
+    const val NAME = "0.26.0"
 }
 
 fun main(args: Array<String>) {

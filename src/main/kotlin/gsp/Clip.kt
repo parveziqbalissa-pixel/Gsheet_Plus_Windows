@@ -10,7 +10,10 @@ import java.time.LocalTime
 class ClipCell(val type: ColumnType, val value: String, val attachments: List<Attachment> = emptyList())
 
 /** Copied cells: a block of rows x columns. [wholeRows] is true when whole rows were copied. */
-class Clip(val columnNames: List<String>, val cells: List<List<ClipCell>>, val wholeRows: Boolean) {
+/** Where cut cells came from; they are removed only after a paste that fully worked. */
+class CutSource(val tableId: Long, val rowIds: List<Long>, val columnIds: List<Long>)
+
+class Clip(val columnNames: List<String>, val cells: List<List<ClipCell>>, val wholeRows: Boolean, val cutFrom: CutSource? = null) {
     val rows: Int get() = cells.size
     val cols: Int get() = cells.firstOrNull()?.size ?: 0
 
@@ -59,7 +62,7 @@ fun cellFits(cell: ClipCell, column: GridColumn): Boolean =
     if (column.type.isAttachment) cell.attachments.any { attachmentFits(it.mime, column) } else convertForColumn(cell, column) != null
 
 /** Copies the cells of [rows] x [columns]; [attachments] are the table's attachments. */
-fun buildClip(rows: List<GridRow>, columns: List<GridColumn>, attachments: List<Attachment>, wholeRows: Boolean): Clip {
+fun buildClip(rows: List<GridRow>, columns: List<GridColumn>, attachments: List<Attachment>, wholeRows: Boolean, cutFrom: CutSource? = null): Clip {
     val byCell = attachments.groupBy { it.rowId to it.columnId }
     return Clip(
         columnNames = columns.map { it.name },
@@ -73,6 +76,7 @@ fun buildClip(rows: List<GridRow>, columns: List<GridColumn>, attachments: List<
             }
         },
         wholeRows = wholeRows,
+        cutFrom = cutFrom,
     )
 }
 

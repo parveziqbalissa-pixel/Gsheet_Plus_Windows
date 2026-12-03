@@ -119,6 +119,7 @@ fun App(c: Controller) {
     }
 }
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun TableListScreen(c: Controller, onOpen: (Long) -> Unit, onLink: () -> Unit, onSettings: () -> Unit) {
     var tick by remember { mutableStateOf(0L) }
@@ -132,13 +133,23 @@ private fun TableListScreen(c: Controller, onOpen: (Long) -> Unit, onLink: () ->
     var binOpen by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<Long?>(null) }
     var deleting by remember { mutableStateOf<Long?>(null) }
-    val shown = sortSummaries(tables.filter { it.name.contains(search, ignoreCase = true) }, c.tableSort.value)
+    var tagFilter by remember { mutableStateOf<String?>(null) }
+    var tagging by remember { mutableStateOf<Long?>(null) }
+    val allTags = remember(tick) { c.ws.allTags() }
+    val cellHits = remember(search, tick) { c.ws.searchCells(search) }
+    val shown = sortSummaries(
+        tables.filter { t ->
+            (search.isBlank() || t.name.contains(search, true) || t.tags.any { it.contains(search.trim().trimStart('#'), true) } || t.id in cellHits) &&
+                (tagFilter == null || t.tags.any { it.equals(tagFilter, true) })
+        },
+        c.tableSort.value,
+    )
     var viewMenu by remember { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Gsheet_Plus", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
-            OutlinedTextField(value = search, onValueChange = { search = it }, placeholder = { Text("Search tables") }, singleLine = true, modifier = Modifier.width(260.dp))
+            OutlinedTextField(value = search, onValueChange = { search = it }, placeholder = { Text("Search tables, tags, cell text") }, singleLine = true, modifier = Modifier.width(260.dp))
             Button(onClick = { creating = true }) { Text("New table") }
             Button(onClick = onLink) { Text("Open Google Sheet") }
             Box {
@@ -165,6 +176,24 @@ private fun TableListScreen(c: Controller, onOpen: (Long) -> Unit, onLink: () ->
             TextButton(onClick = onSettings) { Text("Settings") }
         }
         HorizontalDivider()
+        if (allTags.isNotEmpty()) {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                allTags.forEach { tag ->
+                    androidx.compose.material3.FilterChip(
+                        selected = tagFilter.equals(tag, true),
+                        onClick = { tagFilter = if (tagFilter.equals(tag, true)) null else tag },
+                        label = { Text(tag) },
+                    )
+                }
+            }
+        }
+        if (cellHits.isNotEmpty()) {
+            Text(
+                "\"${search.trim()}\" is in the cells of ${cellHits.size} ${if (cellHits.size == 1) "table" else "tables"}",
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         if (shown.isEmpty()) {
             Text(
                 if (tables.isEmpty()) "No tables yet. Create one, or open a Google Sheet." else "No table matches.",
@@ -185,6 +214,7 @@ private fun TableListScreen(c: Controller, onOpen: (Long) -> Unit, onLink: () ->
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         DropdownMenuItem(text = { Text(if (t.pinned) "Unpin" else "Pin to top") }, onClick = { menu = false; c.ws.setPinned(t.id, !t.pinned) })
                         DropdownMenuItem(text = { Text("Rename") }, onClick = { menu = false; renaming = t.id })
+                        DropdownMenuItem(text = { Text("Tags...") }, onClick = { menu = false; tagging = t.id })
                         DropdownMenuItem(text = { Text("Copy table") }, onClick = { menu = false; c.ws.copyTable(t.id, structureOnly = false); c.say("Table copied") })
                         DropdownMenuItem(text = { Text("Copy structure only") }, onClick = { menu = false; c.ws.copyTable(t.id, structureOnly = true); c.say("Structure copied") })
                         DropdownMenuItem(text = { Text("Delete") }, onClick = { menu = false; deleting = t.id })
@@ -192,6 +222,10 @@ private fun TableListScreen(c: Controller, onOpen: (Long) -> Unit, onLink: () ->
                 }
             },
         )
+    }
+
+    tagging?.let { id ->
+        tables.firstOrNull { it.id == id }?.let { t -> TagsDialog(c, t) { tagging = null } }
     }
 
     if (creating) {

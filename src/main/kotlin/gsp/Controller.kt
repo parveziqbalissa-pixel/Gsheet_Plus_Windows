@@ -238,6 +238,26 @@ class Controller(private val scope: CoroutineScope) {
         return result
     }
 
+    /** Finishes a cut after a paste into [targetTableId]: removes the source cells only when everything fitted. */
+    fun completeCut(clip: Clip, result: PasteResult, targetTableId: Long, targets: Set<Pair<Long, Long>>) {
+        val cut = clip.cutFrom ?: return
+        if (result.skipped > 0 || result.pasted == 0) {
+            say("Pasted, but the cut cells were kept because some did not fit.")
+            return
+        }
+        if (clip.wholeRows) {
+            if (cut.tableId == targetTableId && targets.any { it.first in cut.rowIds }) return
+            cut.rowIds.forEach { id -> ws.deleteRow(cut.tableId, id)?.let { snap -> ws.discardSnapshot(snap) } }
+        } else {
+            for (r in cut.rowIds) for (col in cut.columnIds) {
+                if (cut.tableId == targetTableId && (r to col) in targets) continue
+                ws.clearCells(cut.tableId, listOf(r), listOf(col))
+            }
+        }
+        CellClipboard.clear()
+        scheduleSync(cut.tableId)
+    }
+
     /** Deletes a row with an Undo offer; the Sheet row is removed only after the offer. */
     fun deleteRow(tableId: Long, rowId: Long) {
         val snapshot = ws.deleteRow(tableId, rowId) ?: return

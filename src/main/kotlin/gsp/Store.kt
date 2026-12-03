@@ -91,6 +91,8 @@ class Conflict(val id: Long, val columnName: String, val kept: String, val lost:
 
 class TableData(val id: Long, var name: String) {
     var pinned = false
+    /** Labels for finding tables (kept on this PC only, not sent to the Sheet). */
+    val tags = LinkedHashSet<String>()
     var updatedAt = System.currentTimeMillis()
     var createdAt = System.currentTimeMillis()
     /** Columns hidden in this app (Manage columns); they still sync. */
@@ -161,13 +163,13 @@ class Workspace(val dir: Path) {
 
     class Summary(
         val id: Long, val name: String, val updatedAt: Long, val rows: Int, val columns: Int, val linked: Boolean, val pinned: Boolean,
-        val createdAt: Long = updatedAt, val cover: Attachment? = null,
+        val createdAt: Long = updatedAt, val cover: Attachment? = null, val tags: Set<String> = emptySet(),
     )
 
     fun summaries(): List<Summary> = synchronized(lock) {
         tableList.map { t ->
             val cover = t.attachments.firstOrNull { it.mime.startsWith("image/") && (it.localPath != null || it.driveId != null) }
-            Summary(t.id, t.name, t.updatedAt, t.rows.size, t.columns.size, t.link != null, t.pinned, t.createdAt, cover)
+            Summary(t.id, t.name, t.updatedAt, t.rows.size, t.columns.size, t.link != null, t.pinned, t.createdAt, cover, t.tags.toSet())
         }
             .sortedWith(compareByDescending<Summary> { it.pinned }.thenByDescending { it.updatedAt })
     }
@@ -223,6 +225,51 @@ class Workspace(val dir: Path) {
         tableList += table
         touch(table)
         table.id
+    }
+
+
+    /** Replaces the tags of a table. */
+    fun setTags(tableId: Long, tags: Collection<String>) = synchronized(lock) {
+        find(tableId)?.let {
+            it.tags.clear()
+            tags.map { t -> t.trim() }.filter { t -> t.isNotEmpty() }.forEach { t -> if (it.tags.none { x -> x.equals(t, true) }) it.tags += t }
+            touch(it, stamp = false)
+        }
+    }
+
+    fun allTags(): List<String> = synchronized(lock) {
+        tableList.flatMap { it.tags }.distinctBy { it.lowercase() }.sortedBy { it.lowercase() }
+    }
+
+    /** How many cells of each table contain [text] (tables without a match are left out). */
+    fun searchCells(text: String): Map<Long, Int> = synchronized(lock) {
+        val q = text.trim()
+        if (q.length < 2) return emptyMap()
+        val result = LinkedHashMap<Long, Int>()
+        for (t in tableList) {
+            var hits = 0
+            for (row in t.rows) for (v in row.values.values) if (v.contains(q, ignoreCase = true)) hits++
+            if (hits > 0) result[t.id] = hits
+        }
+        result
+    }
+
+    /** A new table with Notes, one column of [type] named [columnName], and Date. */
+    fun createTableFor(tableName: String, columnName: String, type: ColumnType): Long = synchronized(lock) {
+        val table = TableData(nextTableId++, tableName.trim().ifEmpty { "New table" })
+        table.columns += Col(table.newId(), "Notes", ColumnType.TEXT)
+        table.columns += Col(table.newId(), columnName, type)
+        table.columns += Col(table.newId(), "Date", ColumnType.DATE)
+        tableList += table
+        touch(table)
+        table.id
+    }
+
+    /** The id of a column of [type] that can take these files; adds one named [name] when none exists. */
+    fun ensureAttachmentColumn(tableId: Long, type: ColumnType, name: String): Long? = synchronized(lock) {
+        val table = find(tableId) ?: return null
+        table.columns.firstOrNull { it.type == type && !it.readOnly }?.let { return it.id }
+        addColumn(tableId, name, type)
     }
 
     fun renameTable(tableId: Long, name: String) = synchronized(lock) {

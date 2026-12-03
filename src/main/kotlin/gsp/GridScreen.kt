@@ -211,10 +211,12 @@ fun GridScreen(c: Controller, tableId: Long, onBack: () -> Unit) {
         return r in minOf(r1, r2)..maxOf(r1, r2) && cc in minOf(c1, c2)..maxOf(c1, c2)
     }
 
-    fun copySelection() {
+    fun copySelection(cut: Boolean = false) {
         val (rows, cols) = block() ?: return
-        CellClipboard.set(buildClip(rows, cols, attachments, wholeRows = false))
-        c.say(if (rows.size == 1 && cols.size == 1) "Copied cell" else "Copied ${rows.size * cols.size} cells")
+        val source = if (cut) CutSource(tableId, rows.map { it.id }, cols.map { it.id }) else null
+        CellClipboard.set(buildClip(rows, cols, attachments, wholeRows = false, cutFrom = source))
+        val verb = if (cut) "Cut" else "Copied"
+        c.say(if (rows.size == 1 && cols.size == 1) "$verb cell" else "$verb ${rows.size * cols.size} cells")
     }
 
     fun pasteMedia(col: GridColumn, rowId: Long, media: PastedMedia) {
@@ -250,6 +252,11 @@ fun GridScreen(c: Controller, tableId: Long, onBack: () -> Unit) {
         val colIds = if (single) cols.map { it.id } else columns.drop(c0).map { it.id }
         val result = c.edit(tableId) { c.ws.pasteCells(tableId, copied, rowIds, colIds) }
         c.say(result.message())
+        val nRows = if (single) rowIds.size else minOf(copied.rows, rowIds.size)
+        val nCols = if (single) colIds.size else minOf(copied.cols, colIds.size)
+        val targets = HashSet<Pair<Long, Long>>()
+        for (r in rowIds.take(nRows)) for (cc in colIds.take(nCols)) targets += r to cc
+        c.completeCut(copied, result, tableId, targets)
     }
 
     fun clearSelection() {
@@ -311,6 +318,7 @@ fun GridScreen(c: Controller, tableId: Long, onBack: () -> Unit) {
             onCancelEdit = { editing = null; editStart = null; focus.requestFocus() },
             onCloseMenu = { cellMenu = null },
             onMenuCopy = { copySelection() },
+            onMenuCut = { copySelection(cut = true) },
             onMenuPaste = { pasteAtSelection() },
             onMenuClear = { clearSelection() },
             onMenuEdit = { colId -> startEdit(row.id, colId) },
@@ -321,9 +329,17 @@ fun GridScreen(c: Controller, tableId: Long, onBack: () -> Unit) {
                 CellClipboard.set(buildClip(listOf(row), columns, attachments, wholeRows = true))
                 c.say("Copied row")
             },
+            onCutRow = {
+                CellClipboard.set(buildClip(listOf(row), columns, attachments, wholeRows = true, cutFrom = CutSource(tableId, listOf(row.id), emptyList())))
+                c.say("Cut row")
+            },
             onPasteRows = {
                 val copied = CellClipboard.resolve()
-                if (copied != null) c.say(c.edit(tableId) { c.ws.pasteAsRows(tableId, copied) }.message())
+                if (copied != null) {
+                    val result = c.edit(tableId) { c.ws.pasteAsRows(tableId, copied) }
+                    c.say(result.message())
+                    c.completeCut(copied, result, tableId, emptySet())
+                }
             },
             onRowColor = { colorRow = row.id },
             onDeleteRow = { c.deleteRow(tableId, row.id) },
@@ -518,7 +534,7 @@ fun GridScreen(c: Controller, tableId: Long, onBack: () -> Unit) {
                     when {
                         e.isCtrlPressed && e.key == Key.C -> { copySelection(); true }
                         e.isCtrlPressed && e.key == Key.V -> { pasteAtSelection(); true }
-                        e.isCtrlPressed && e.key == Key.X -> { copySelection(); clearSelection(); true }
+                        e.isCtrlPressed && e.key == Key.X -> { copySelection(cut = true); true }
                         e.key == Key.Delete || e.key == Key.Backspace -> { clearSelection(); true }
                         e.key == Key.DirectionDown -> { move(1, 0, false); true }
                         e.key == Key.DirectionUp -> { move(-1, 0, false); true }
@@ -642,6 +658,7 @@ fun GridScreen(c: Controller, tableId: Long, onBack: () -> Unit) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("${b.first.size * b.second.size} cells selected (${b.first.size} x ${b.second.size})", style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
                     TextButton(onClick = { copySelection() }) { Text("Copy") }
+                    TextButton(onClick = { copySelection(cut = true) }) { Text("Cut") }
                     TextButton(onClick = { pasteAtSelection() }) { Text("Paste") }
                     TextButton(onClick = { clearSelection() }) { Text("Clear") }
                     TextButton(onClick = { sel = null }) { Text("Done") }
@@ -657,7 +674,7 @@ fun GridScreen(c: Controller, tableId: Long, onBack: () -> Unit) {
             val preview = copied.toText().replace('\n', ' ').replace('\t', ' ').let { if (it.length > 60) it.take(60) + "..." else it }
             Surface(color = MaterialTheme.colorScheme.surfaceVariant) {
                 Row(Modifier.fillMaxWidth().padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Copied $what: ${preview.ifEmpty { "(empty)" }}", style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    Text("${if (copied.cutFrom != null) "Cut" else "Copied"} $what: ${preview.ifEmpty { "(empty)" }}", style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                     TextButton(onClick = { CellClipboard.clear() }) { Text("Cancel") }
                 }
             }
@@ -838,8 +855,8 @@ private fun DataRow(
     cellMenu: Pair<Long, Long>?,
     onPress: (Long, Boolean) -> Unit, onDrag: (Long) -> Unit, onRightClick: (Long) -> Unit, onDouble: (Long) -> Unit,
     onCommit: (Long, String) -> Unit, onCancelEdit: () -> Unit, onCloseMenu: () -> Unit,
-    onMenuCopy: () -> Unit, onMenuPaste: () -> Unit, onMenuClear: () -> Unit, onMenuEdit: (Long) -> Unit,
-    onRowSelect: () -> Unit, onOpenRow: () -> Unit, paint: RulePaint, onCopyRow: () -> Unit, onPasteRows: () -> Unit, onRowColor: () -> Unit, onDeleteRow: () -> Unit,
+    onMenuCopy: () -> Unit, onMenuCut: () -> Unit, onMenuPaste: () -> Unit, onMenuClear: () -> Unit, onMenuEdit: (Long) -> Unit,
+    onRowSelect: () -> Unit, onOpenRow: () -> Unit, paint: RulePaint, onCopyRow: () -> Unit, onCutRow: () -> Unit, onPasteRows: () -> Unit, onRowColor: () -> Unit, onDeleteRow: () -> Unit,
     onOpenAttachments: (GridColumn) -> Unit, onToggleList: (Long, String) -> Unit,
     sheetLink: String? = null,
     rowHeightDp: Int? = null, onRowHeight: (Int) -> Unit = {}, onRowHeightEnd: (Int) -> Unit = {}, onRowHeightReset: () -> Unit = {},
@@ -893,6 +910,7 @@ private fun DataRow(
                 }
                 DropdownMenuItem(text = { Text("Open row page") }, onClick = { rowMenu = false; onOpenRow() })
                 DropdownMenuItem(text = { Text("Copy row") }, onClick = { rowMenu = false; onCopyRow() })
+                DropdownMenuItem(text = { Text("Cut row") }, onClick = { rowMenu = false; onCutRow() })
                 DropdownMenuItem(text = { Text("Paste as new row") }, enabled = CellClipboard.resolve() != null, onClick = { rowMenu = false; onPasteRows() })
                 DropdownMenuItem(text = { Text("Row colour") }, onClick = { rowMenu = false; onRowColor() })
                 DropdownMenuItem(text = { Text("Delete row") }, onClick = { rowMenu = false; onDeleteRow() })
@@ -995,6 +1013,7 @@ private fun DataRow(
                                 )
                             }
                             DropdownMenuItem(text = { Text("Copy  (Ctrl+C)") }, onClick = { onCloseMenu(); onMenuCopy() })
+                            DropdownMenuItem(text = { Text("Cut  (Ctrl+X)") }, enabled = !col.locked, onClick = { onCloseMenu(); onMenuCut() })
                             DropdownMenuItem(text = { Text("Paste  (Ctrl+V)") }, enabled = !col.locked && canPaste(), onClick = { onCloseMenu(); onMenuPaste() })
                             if (!col.locked && !col.type.isAttachment) {
                                 DropdownMenuItem(text = { Text("Edit  (Enter)") }, onClick = { onCloseMenu(); onMenuEdit(col.id) })

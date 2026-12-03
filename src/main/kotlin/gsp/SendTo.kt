@@ -87,44 +87,56 @@ fun installSendToShortcut(): String {
     }.getOrElse { "Could not create the Send to shortcut." }
 }
 
+/** The kind of column (and table) that suits these files. */
+private fun kindFor(files: List<Path>): Triple<ColumnType, String, String> {
+    val mimes = files.map { mimeFromName(it.fileName.toString()) }
+    return when {
+        mimes.all { it.startsWith("image/") } -> Triple(ColumnType.PICTURE, "Pictures", "Pictures")
+        mimes.all { it.startsWith("audio/") } -> Triple(ColumnType.AUDIO, "Recordings", "Recordings")
+        else -> Triple(ColumnType.FILE, "Files", "Files")
+    }
+}
+
 /** Asks where files sent from Explorer ("Send to") should go, then attaches them to a new row. */
 @Composable
 fun SendToDialog(c: Controller) {
     val files: List<Path> = c.incoming.value
     if (files.isEmpty()) return
     val tables = remember(files) { c.ws.summaries().sortedByDescending { it.updatedAt } }
+    val (kindType, kindColumn, kindTable) = remember(files) { kindFor(files) }
+    var newTable by remember(files) { mutableStateOf(tables.isEmpty()) }
     var tableId by remember(files) { mutableStateOf(tables.firstOrNull()?.id) }
     var colId by remember(files) { mutableStateOf<Long?>(null) }
     var tableMenu by remember { mutableStateOf(false) }
     var colMenu by remember { mutableStateOf(false) }
-    val grid = remember(tableId) { tableId?.let { c.ws.grid(it) } }
+    val grid = remember(tableId, newTable) { if (newTable) null else tableId?.let { c.ws.grid(it) } }
     val columns = remember(grid, files) {
         grid?.columns.orEmpty().filter { col -> files.all { attachmentFits(mimeFromName(it.fileName.toString()), col) } }
     }
     val chosen = columns.firstOrNull { it.id == colId } ?: columns.firstOrNull()
+    val newName = if (files.size == 1) files[0].fileName.toString().substringBeforeLast('.').ifBlank { kindTable } else kindTable
     AlertDialog(
         onDismissRequest = { c.incoming.value = emptyList() },
         title = { Text(if (files.size == 1) "Add \"${files[0].fileName}\"" else "Add ${files.size} files") },
         text = {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (tables.isEmpty()) {
-                    Text("Create a table first.")
-                } else {
-                    Text("The files go into a new row of the table you pick.")
-                    Box {
-                        TextButton(onClick = { tableMenu = true }) { Text("Table: ${grid?.name ?: "choose"}  ▾") }
-                        DropdownMenu(expanded = tableMenu, onDismissRequest = { tableMenu = false }) {
-                            tables.forEach { t -> DropdownMenuItem(text = { Text(t.name) }, onClick = { tableMenu = false; tableId = t.id; colId = null }) }
-                        }
+                Text("The files go into a new row.")
+                Box {
+                    TextButton(onClick = { tableMenu = true }) { Text("Table: ${if (newTable) "+ New table \"$kindTable\"" else grid?.name ?: "choose"}  ▾") }
+                    DropdownMenu(expanded = tableMenu, onDismissRequest = { tableMenu = false }) {
+                        DropdownMenuItem(text = { Text("+ New table \"$kindTable\"") }, onClick = { tableMenu = false; newTable = true })
+                        tables.forEach { t -> DropdownMenuItem(text = { Text(t.name) }, onClick = { tableMenu = false; newTable = false; tableId = t.id; colId = null }) }
                     }
-                    if (columns.isEmpty()) {
-                        Text("This table has no File, Picture or Audio column that fits these files. Add one first.")
-                    } else {
-                        Box {
-                            TextButton(onClick = { colMenu = true }) { Text("Column: ${chosen?.name}  ▾") }
-                            DropdownMenu(expanded = colMenu, onDismissRequest = { colMenu = false }) {
-                                columns.forEach { col -> DropdownMenuItem(text = { Text(col.name) }, onClick = { colMenu = false; colId = col.id }) }
-                            }
+                }
+                if (newTable) {
+                    Text("A new table with Notes, $kindColumn and Date columns is made.", style = MaterialTheme.typography.bodySmall)
+                } else if (columns.isEmpty()) {
+                    Text("This table has no column that fits these files, so a \"$kindColumn\" column will be added.", style = MaterialTheme.typography.bodySmall)
+                } else {
+                    Box {
+                        TextButton(onClick = { colMenu = true }) { Text("Column: ${chosen?.name}  ▾") }
+                        DropdownMenu(expanded = colMenu, onDismissRequest = { colMenu = false }) {
+                            columns.forEach { col -> DropdownMenuItem(text = { Text(col.name) }, onClick = { colMenu = false; colId = col.id }) }
                         }
                     }
                 }
@@ -132,19 +144,32 @@ fun SendToDialog(c: Controller) {
         },
         confirmButton = {
             TextButton(
-                enabled = tableId != null && chosen != null,
+                enabled = newTable || tableId != null,
                 onClick = {
-                    val tid = tableId ?: return@TextButton
-                    val col = chosen ?: return@TextButton
+                    val tid: Long
+                    val columnId: Long
+                    val tableName: String
+                    if (newTable) {
+                        tid = c.ws.createTableFor(kindTable, kindColumn, kindType)
+                        columnId = c.ws.grid(tid)?.columns?.firstOrNull { it.type == kindType }?.id ?: return@TextButton
+                        tableName = kindTable
+                    } else {
+                        tid = tableId ?: return@TextButton
+                        columnId = chosen?.id ?: c.ws.ensureAttachmentColumn(tid, kindType, kindColumn) ?: return@TextButton
+                        tableName = grid?.name.orEmpty()
+                    }
                     val rowId = c.ws.addRow(tid)
                     var added = 0
                     if (rowId != null) {
+                        if (newTable && files.size == 1) {
+                            c.ws.grid(tid)?.columns?.firstOrNull { it.name == "Notes" }?.let { c.ws.setCell(tid, rowId, it.id, newName) }
+                        }
                         for (p in files) {
-                            if (c.edit(tid) { c.ws.addAttachmentFile(tid, rowId, col.id, p, mimeFromName(p.fileName.toString())) }) added++
+                            if (c.edit(tid) { c.ws.addAttachmentFile(tid, rowId, columnId, p, mimeFromName(p.fileName.toString())) }) added++
                         }
                     }
                     c.scheduleSync(tid)
-                    c.say(if (added > 0) "Added $added ${if (added == 1) "file" else "files"} to ${grid?.name}" else "Could not add the files")
+                    c.say(if (added > 0) "Added $added ${if (added == 1) "file" else "files"} to $tableName" else "Could not add the files")
                     c.incoming.value = emptyList()
                 },
             ) { Text("Add") }
