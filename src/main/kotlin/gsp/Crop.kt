@@ -48,9 +48,9 @@ fun Controller.cropImages(paths: List<Path>, onReady: (List<Path>) -> Unit) {
     fun next(i: Int) {
         if (i >= paths.size) { cropJob.value = null; onReady(result); return }
         val p = paths[i]
-        if (!isPicture(p)) { result += p; next(i + 1); return }
+        if (!isPicture(p)) { result.add(p); next(i + 1); return }
         cropJob.value = CropJob(p, i + 1, paths.size) { chosen ->
-            if (chosen != null) result += chosen
+            if (chosen != null) result.add(chosen)
             next(i + 1)
         }
     }
