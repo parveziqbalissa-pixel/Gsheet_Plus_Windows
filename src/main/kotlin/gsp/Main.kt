@@ -26,7 +26,9 @@ import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.debounce
 import androidx.compose.ui.window.Window
-import androidx.compose.ui.window.WindowDraggableArea
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.Tray
 import androidx.compose.runtime.getValue
@@ -38,7 +40,7 @@ import java.io.File
 import java.nio.file.Path
 
 object Version {
-    const val NAME = "0.36.0"
+    const val NAME = "0.36.1"
 }
 
 fun main(args: Array<String>) {
@@ -101,7 +103,17 @@ private fun runApp(startFiles: List<String>) = application {
                     Column(Modifier.fillMaxSize().border(1.dp, MaterialTheme.colorScheme.outline)) {
                         PanelTitleBar(
                             controller,
-                            drag = { content -> WindowDraggableArea { content() } },
+                            drag = { content ->
+                                val density = LocalDensity.current.density
+                                Box(
+                                    Modifier.pointerInput(density) {
+                                        detectDragGestures { change, amount ->
+                                            change.consume()
+                                            window.setLocation(window.x + (amount.x / density).toInt(), window.y + (amount.y / density).toInt())
+                                        }
+                                    },
+                                ) { content() }
+                            },
                             onMinimize = { panelState.isMinimized = true },
                         )
                         Box(Modifier.weight(1f).fillMaxWidth()) {
