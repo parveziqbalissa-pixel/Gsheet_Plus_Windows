@@ -53,6 +53,10 @@ class Controller(private val scope: CoroutineScope) {
     val searchRequest = mutableStateOf<String?>(null)
     /** Set by the panel: the main window opens this table. */
     val openRequest = mutableStateOf<Long?>(null)
+    /** Raised by the panel's Settings button; the main window then shows its Settings page. */
+    val settingsRequest = mutableStateOf(0)
+    /** Table the panel saves captures to; null = Inbox. Back to Inbox each time the app starts. */
+    val panelTarget = mutableStateOf<Long?>(null)
     /** Raised by the panel to bring the main window to the front. */
     val showMain = mutableStateOf(0)
     val panelTables = mutableStateOf(settings.panelTables)

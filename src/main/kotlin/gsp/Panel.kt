@@ -68,6 +68,7 @@ import java.time.format.DateTimeFormatter
 
 /** The table named "Inbox" (made, with the everyday columns, when there is none). */
 private fun inboxTable(c: Controller): Long {
+    c.panelTarget.value?.let { chosen -> if (c.ws.summaries().any { it.id == chosen }) return chosen }
     c.ws.summaries().firstOrNull { it.name.trim().equals("inbox", ignoreCase = true) }?.let { return it.id }
     return c.ws.createTable("Inbox")
 }
@@ -86,6 +87,7 @@ fun Controller.inboxAdd(
 ) {
     background("Inbox") {
         val tid = inboxTable(this@inboxAdd)
+        val tableName = ws.summaries().firstOrNull { it.id == tid }?.name ?: "Inbox"
         val columnId = inboxColumnId(this@inboxAdd, tid, type, columnName, onlyNamed)
         if (columnId == null) {
             say("Could not find or make a \"$columnName\" column in Inbox.")
@@ -100,7 +102,7 @@ fun Controller.inboxAdd(
         if (text != null) ok = ws.setCell(tid, rowId, columnId, text)
         for (file in files) if (!ws.addAttachmentFile(tid, rowId, columnId, file, mimeFromName(file.fileName.toString()))) ok = false
         scheduleSync(tid)
-        say(if (ok) done else "Saved to Inbox, but something did not fit.")
+        say(if (ok) done.replace("Inbox", tableName) else "Saved to $tableName, but something did not fit.")
         onRow?.invoke(tid, rowId)
     }
 }
@@ -152,6 +154,28 @@ fun Controller.inboxAppend(
 /** The row just saved to the Inbox, offered "Add more to this row?"; [added] counts what was put on it since. */
 class MoreRow(val tableId: Long, val rowId: Long, val added: Int)
 
+/** "Save to: Inbox" with a menu of all tables; the choice is used by every capture from the panel. */
+@Composable
+private fun SaveToPicker(c: Controller, tick: Long) {
+    var open by remember { mutableStateOf(false) }
+    val tables = remember(tick, open) { c.ws.summaries() }
+    val chosen = c.panelTarget.value?.let { id -> tables.firstOrNull { it.id == id } }
+    Row(Modifier.fillMaxWidth().height(26.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("Save to:", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Box {
+            TextButton(onClick = { open = true }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp, vertical = 0.dp), modifier = Modifier.height(26.dp)) {
+                Text((chosen?.name ?: "Inbox") + " \u25BE", fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            androidx.compose.material3.DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                androidx.compose.material3.DropdownMenuItem(text = { Text("Inbox (default)") }, onClick = { c.panelTarget.value = null; open = false })
+                tables.filter { !it.name.trim().equals("inbox", ignoreCase = true) }.forEach { t ->
+                    androidx.compose.material3.DropdownMenuItem(text = { Text(t.name) }, onClick = { c.panelTarget.value = t.id; open = false })
+                }
+            }
+        }
+    }
+}
+
 /** The little title bar of the panel: title with version and mode, the Compact / Full button, minimise and close. */
 @Composable
 fun PanelTitleBar(c: Controller, drag: @Composable (@Composable () -> Unit) -> Unit, onMinimize: () -> Unit) {
@@ -167,6 +191,9 @@ fun PanelTitleBar(c: Controller, drag: @Composable (@Composable () -> Unit) -> U
                         modifier = Modifier.fillMaxWidth().padding(start = 8.dp),
                     )
                 }
+            }
+            TextButton(onClick = { c.settingsRequest.value++; c.showMain.value++ }, contentPadding = small, modifier = Modifier.height(28.dp)) {
+                Text("Settings", fontSize = 12.sp)
             }
             TextButton(onClick = { c.setPanelCompact(!compact) }, contentPadding = small, modifier = Modifier.height(28.dp)) {
                 Text(if (compact) "Full" else "Compact", fontSize = 12.sp)
@@ -536,6 +563,7 @@ fun PanelContent(c: Controller) {
         val compact = c.panelCompact.value
         WorldClocks()
         MarketStrip()
+        SaveToPicker(c, tick)
         if (compact) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 buttons.take(3).forEach { (label, action) ->
@@ -657,6 +685,18 @@ fun PanelContent(c: Controller) {
                     Text(if (m.added == 0) "Saved to Inbox." else "Saved to Inbox (+${m.added} added).", style = MaterialTheme.typography.bodySmall)
                     OutlinedButton(modifier = Modifier.fillMaxWidth(), onClick = { extending = m; more = null; startVoice() }) { Text("Voice note") }
                     OutlinedButton(modifier = Modifier.fillMaxWidth(), onClick = { extending = m; more = null; text = ""; textDialog = true }) { Text("Text note") }
+                    OutlinedButton(modifier = Modifier.fillMaxWidth(), onClick = {
+                        val picked = chooseFiles("Choose pictures", "Pictures", "jpg", "jpeg", "png", "gif", "bmp", "webp")
+                        if (picked.isNotEmpty()) {
+                            extending = m
+                            more = null
+                            c.showMain.value++
+                            c.cropImages(picked) { ready ->
+                                if (ready.isEmpty()) backToMore(false)
+                                else c.inboxAppend(m.tableId, m.rowId, ColumnType.PICTURE, "Picture", files = ready) { ok -> backToMore(ok) }
+                            }
+                        }
+                    }) { Text("Another picture") }
                     OutlinedButton(modifier = Modifier.fillMaxWidth(), onClick = {
                         val picked = chooseFiles("Choose videos", "Videos", "mp4", "mov", "avi", "mkv", "webm", "m4v")
                         if (picked.isNotEmpty()) {

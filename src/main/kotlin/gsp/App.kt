@@ -83,6 +83,7 @@ fun App(c: Controller) {
         c.openRequest.value?.let { id -> if (id in names) openTable(id); c.openRequest.value = null }
     }
     LaunchedEffect(c.searchRequest.value) { if (c.searchRequest.value != null) screen = Screen.Tables }
+    LaunchedEffect(c.settingsRequest.value) { if (c.settingsRequest.value > 0) screen = Screen.Settings }
     Column(Modifier.fillMaxSize()) {
         if (openTabs.isNotEmpty()) {
             val current = (screen as? Screen.Grid)?.id

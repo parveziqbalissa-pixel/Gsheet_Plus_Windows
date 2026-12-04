@@ -38,7 +38,7 @@ import java.io.File
 import java.nio.file.Path
 
 object Version {
-    const val NAME = "0.35.0"
+    const val NAME = "0.36.0"
 }
 
 fun main(args: Array<String>) {
@@ -73,10 +73,10 @@ private fun runApp(startFiles: List<String>) = application {
     )
     val panelState = rememberWindowState(
         position = controller.settings.panelX?.let { x -> controller.settings.panelY?.let { y -> WindowPosition.Absolute(x.dp, y.dp) } } ?: WindowPosition.PlatformDefault,
-        size = if (controller.panelCompact.value) DpSize(340.dp, 190.dp) else DpSize(380.dp, 560.dp),
+        size = if (controller.panelCompact.value) DpSize(340.dp, 216.dp) else DpSize(380.dp, 590.dp),
     )
     LaunchedEffect(controller.panelCompact.value) {
-        panelState.size = if (controller.panelCompact.value) DpSize(340.dp, 190.dp) else DpSize(380.dp, 560.dp)
+        panelState.size = if (controller.panelCompact.value) DpSize(340.dp, 216.dp) else DpSize(380.dp, 590.dp)
     }
     LaunchedEffect(Unit) {
         controller.applyShortcut()
