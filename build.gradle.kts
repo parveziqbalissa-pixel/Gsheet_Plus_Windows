@@ -7,7 +7,7 @@ plugins {
 }
 
 group = "com.gsheetplus"
-version = "0.36.1"
+version = "0.37.0"
 
 dependencies {
     implementation("net.java.dev.jna:jna-platform:5.14.0")

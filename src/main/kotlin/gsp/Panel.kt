@@ -103,7 +103,8 @@ fun Controller.inboxAdd(
         for (file in files) if (!ws.addAttachmentFile(tid, rowId, columnId, file, mimeFromName(file.fileName.toString()))) ok = false
         scheduleSync(tid)
         say(if (ok) done.replace("Inbox", tableName) else "Saved to $tableName, but something did not fit.")
-        onRow?.invoke(tid, rowId)
+        if (onRow != null) onRow.invoke(tid, rowId)
+        else if (panelAskMore.value) addMore.value = MoreRow(tid, rowId, 0)
     }
 }
 
@@ -167,10 +168,14 @@ private fun SaveToPicker(c: Controller, tick: Long) {
                 Text((chosen?.name ?: "Inbox") + " \u25BE", fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             androidx.compose.material3.DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-                androidx.compose.material3.DropdownMenuItem(text = { Text("Inbox (default)") }, onClick = { c.panelTarget.value = null; open = false })
+                androidx.compose.material3.DropdownMenuItem(text = { Text("Inbox (default)") }, onClick = { c.setPanelTarget(null); open = false })
                 tables.filter { !it.name.trim().equals("inbox", ignoreCase = true) }.forEach { t ->
-                    androidx.compose.material3.DropdownMenuItem(text = { Text(t.name) }, onClick = { c.panelTarget.value = t.id; open = false })
+                    androidx.compose.material3.DropdownMenuItem(text = { Text(t.name) }, onClick = { c.setPanelTarget(t.id); open = false })
                 }
+                androidx.compose.material3.DropdownMenuItem(
+                    text = { Text((if (c.panelRemember.value) "\u2713 " else "") + "Remember my choice") },
+                    onClick = { c.setPanelRemember(!c.panelRemember.value) },
+                )
             }
         }
     }
@@ -449,7 +454,7 @@ fun PanelContent(c: Controller) {
     var recordFile by remember { mutableStateOf<Path?>(null) }
     var seconds by remember { mutableStateOf(0) }
     // "Add more to this row?": [more] is the sheet shown now; [extending] is the row a voice / text step is adding to.
-    var more by remember { mutableStateOf<MoreRow?>(null) }
+    var more by c.addMore
     var extending by remember { mutableStateOf<MoreRow?>(null) }
     val afterNew: (Long, Long) -> Unit = { t, r -> if (c.panelAskMore.value) more = MoreRow(t, r, 0) }
     fun backToMore(added: Boolean) {
@@ -481,22 +486,27 @@ fun PanelContent(c: Controller) {
     }
     val dueRows = remember(dated) { dated.filter { !it.done && (it.first ?: java.time.LocalDate.MAX) <= todayDate }.sortedBy { it.first } }
 
-    fun goSearch() {
+    fun goSearch(openFirst: Boolean = false) {
         if (search.trim().length < 2) {
             c.say("Type at least 2 letters to search.")
             return
         }
-        hits = searchHits(c, search)
+        val found = searchHits(c, search)
+        hits = found
+        if (openFirst && found.isNotEmpty()) {
+            c.openRequest.value = found.first().tableId
+            c.showMain.value++
+        }
     }
 
     /** Hides the panel, lets the person choose an area of the screen, and gives the picture to [use]. */
-    fun grabScreen(use: (BufferedImage) -> Unit) {
+    fun grabScreen(onCancel: () -> Unit = {}, use: (BufferedImage) -> Unit) {
         c.panelHiding.value = true
         scope.launch {
             delay(450)
             ScreenGrab.selectRegion { image ->
                 c.panelHiding.value = false
-                if (image != null) use(image)
+                if (image != null) use(image) else onCancel()
             }
         }
     }
@@ -578,7 +588,7 @@ fun PanelContent(c: Controller) {
                 value = search, onValueChange = { search = it }, placeholder = { Text("Search tables, tags, cell text") },
                 singleLine = true, modifier = Modifier.weight(1f).height(50.dp), textStyle = androidx.compose.ui.text.TextStyle(fontSize = 13.sp),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { goSearch() }),
+                keyboardActions = KeyboardActions(onSearch = { goSearch(openFirst = true) }),
             )
             Button(onClick = { goSearch() }, enabled = search.isNotBlank(), modifier = Modifier.height(36.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 0.dp)) { Text("Go") }
         }
@@ -683,6 +693,13 @@ fun PanelContent(c: Controller) {
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(if (m.added == 0) "Saved to Inbox." else "Saved to Inbox (+${m.added} added).", style = MaterialTheme.typography.bodySmall)
+                    OutlinedButton(modifier = Modifier.fillMaxWidth(), onClick = {
+                        extending = m
+                        more = null
+                        grabScreen(onCancel = { backToMore(false) }) { image ->
+                            c.inboxAppend(m.tableId, m.rowId, ColumnType.PICTURE, "Picture", files = listOf(writeTempPng(image, "Screenshot"))) { ok -> backToMore(ok) }
+                        }
+                    }) { Text("Another screenshot") }
                     OutlinedButton(modifier = Modifier.fillMaxWidth(), onClick = { extending = m; more = null; startVoice() }) { Text("Voice note") }
                     OutlinedButton(modifier = Modifier.fillMaxWidth(), onClick = { extending = m; more = null; text = ""; textDialog = true }) { Text("Text note") }
                     OutlinedButton(modifier = Modifier.fillMaxWidth(), onClick = {

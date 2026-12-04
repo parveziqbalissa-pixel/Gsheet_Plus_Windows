@@ -56,7 +56,23 @@ class Controller(private val scope: CoroutineScope) {
     /** Raised by the panel's Settings button; the main window then shows its Settings page. */
     val settingsRequest = mutableStateOf(0)
     /** Table the panel saves captures to; null = Inbox. Back to Inbox each time the app starts. */
-    val panelTarget = mutableStateOf<Long?>(null)
+    val panelTarget = mutableStateOf<Long?>(if (settings.panelRemember) settings.panelTargetId else null)
+    val panelRemember = mutableStateOf(settings.panelRemember)
+    /** The "Add more to this row?" question shown by the panel after a capture. */
+    val addMore = mutableStateOf<MoreRow?>(null)
+
+    fun setPanelTarget(id: Long?) {
+        panelTarget.value = id
+        settings.panelTargetId = if (settings.panelRemember) id else null
+        settings.save()
+    }
+
+    fun setPanelRemember(on: Boolean) {
+        panelRemember.value = on
+        settings.panelRemember = on
+        settings.panelTargetId = if (on) panelTarget.value else null
+        settings.save()
+    }
     /** Raised by the panel to bring the main window to the front. */
     val showMain = mutableStateOf(0)
     val panelTables = mutableStateOf(settings.panelTables)

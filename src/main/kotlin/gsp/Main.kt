@@ -40,7 +40,7 @@ import java.io.File
 import java.nio.file.Path
 
 object Version {
-    const val NAME = "0.36.1"
+    const val NAME = "0.37.0"
 }
 
 fun main(args: Array<String>) {
