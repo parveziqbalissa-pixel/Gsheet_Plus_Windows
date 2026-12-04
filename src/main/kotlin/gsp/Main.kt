@@ -1,5 +1,6 @@
 package gsp
 
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -25,6 +26,7 @@ import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.debounce
 import androidx.compose.ui.window.Window
+import androidx.compose.ui.window.WindowDraggableArea
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.Tray
 import androidx.compose.runtime.getValue
@@ -36,7 +38,7 @@ import java.io.File
 import java.nio.file.Path
 
 object Version {
-    const val NAME = "0.34.0"
+    const val NAME = "0.35.0"
 }
 
 fun main(args: Array<String>) {
@@ -71,10 +73,10 @@ private fun runApp(startFiles: List<String>) = application {
     )
     val panelState = rememberWindowState(
         position = controller.settings.panelX?.let { x -> controller.settings.panelY?.let { y -> WindowPosition.Absolute(x.dp, y.dp) } } ?: WindowPosition.PlatformDefault,
-        size = if (controller.panelCompact.value) DpSize(340.dp, 270.dp) else DpSize(400.dp, 700.dp),
+        size = if (controller.panelCompact.value) DpSize(340.dp, 190.dp) else DpSize(380.dp, 560.dp),
     )
     LaunchedEffect(controller.panelCompact.value) {
-        panelState.size = if (controller.panelCompact.value) DpSize(340.dp, 270.dp) else DpSize(400.dp, 700.dp)
+        panelState.size = if (controller.panelCompact.value) DpSize(340.dp, 190.dp) else DpSize(380.dp, 560.dp)
     }
     LaunchedEffect(Unit) {
         controller.applyShortcut()
@@ -89,12 +91,23 @@ private fun runApp(startFiles: List<String>) = application {
             title = "Gsheet_Plus panel ${Version.NAME}",
             icon = painterResource("icon.png"),
             alwaysOnTop = true,
+            undecorated = true,
+            resizable = false,
             visible = !controller.panelHiding.value,
             state = panelState,
         ) {
             MaterialTheme(colorScheme = if (controller.dark.value) darkColorScheme() else lightColorScheme()) {
                 Surface(Modifier.fillMaxSize()) {
-                    if (controller.locked.value) LockScreen(controller) else PanelContent(controller)
+                    Column(Modifier.fillMaxSize().border(1.dp, MaterialTheme.colorScheme.outline)) {
+                        PanelTitleBar(
+                            controller,
+                            drag = { content -> WindowDraggableArea { content() } },
+                            onMinimize = { panelState.isMinimized = true },
+                        )
+                        Box(Modifier.weight(1f).fillMaxWidth()) {
+                            if (controller.locked.value) LockScreen(controller) else PanelContent(controller)
+                        }
+                    }
                 }
             }
         }

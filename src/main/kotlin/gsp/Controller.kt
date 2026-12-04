@@ -58,8 +58,15 @@ class Controller(private val scope: CoroutineScope) {
     val panelTables = mutableStateOf(settings.panelTables)
     val panelTotals = mutableStateOf(settings.panelTotals)
     val panelCompact = mutableStateOf(settings.panelCompact)
+    val panelAskMore = mutableStateOf(settings.panelAskMore)
     val panelShortcut = mutableStateOf(settings.panelShortcut)
     val shortcutError = mutableStateOf<String?>(null)
+
+    fun setPanelAskMore(value: Boolean) {
+        panelAskMore.value = value
+        settings.panelAskMore = value
+        settings.save()
+    }
 
     fun setPanelCompact(value: Boolean) {
         panelCompact.value = value

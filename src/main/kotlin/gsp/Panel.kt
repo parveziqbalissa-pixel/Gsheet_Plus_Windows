@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -80,17 +81,12 @@ private fun stamp(): String = LocalDateTime.now().format(DateTimeFormatter.ofPat
 fun Controller.inboxAdd(
     type: ColumnType, columnName: String, files: List<Path> = emptyList(), text: String? = null,
     done: String = "Saved to Inbox", onlyNamed: Boolean = false,
+    /** Called with the Inbox table id and the new row's id once the row was saved. */
+    onRow: ((Long, Long) -> Unit)? = null,
 ) {
     background("Inbox") {
         val tid = inboxTable(this@inboxAdd)
-        val candidates = ws.grid(tid)?.columns.orEmpty().filter { it.type == type && !it.locked }
-        val existing = when {
-            onlyNamed -> candidates.firstOrNull { it.name.equals(columnName, ignoreCase = true) }
-            type == ColumnType.TEXT -> candidates.firstOrNull { !it.name.equals("Barcode", ignoreCase = true) }
-            else -> candidates.firstOrNull()
-        }
-        val columnId = existing?.id
-            ?: (if (type.isAttachment) ws.ensureAttachmentColumn(tid, type, columnName) else ws.addColumn(tid, columnName, type))
+        val columnId = inboxColumnId(this@inboxAdd, tid, type, columnName, onlyNamed)
         if (columnId == null) {
             say("Could not find or make a \"$columnName\" column in Inbox.")
             return@background
@@ -105,6 +101,79 @@ fun Controller.inboxAdd(
         for (file in files) if (!ws.addAttachmentFile(tid, rowId, columnId, file, mimeFromName(file.fileName.toString()))) ok = false
         scheduleSync(tid)
         say(if (ok) done else "Saved to Inbox, but something did not fit.")
+        onRow?.invoke(tid, rowId)
+    }
+}
+
+/** The column of the Inbox that suits [type]; made when there is none. */
+private fun inboxColumnId(c: Controller, tid: Long, type: ColumnType, columnName: String, onlyNamed: Boolean): Long? {
+    val candidates = c.ws.grid(tid)?.columns.orEmpty().filter { it.type == type && !it.locked }
+    val existing = when {
+        onlyNamed -> candidates.firstOrNull { it.name.equals(columnName, ignoreCase = true) }
+        type == ColumnType.TEXT -> candidates.firstOrNull { !it.name.equals("Barcode", ignoreCase = true) }
+        else -> candidates.firstOrNull()
+    }
+    return existing?.id
+        ?: (if (type.isAttachment) c.ws.ensureAttachmentColumn(tid, type, columnName) else c.ws.addColumn(tid, columnName, type))
+}
+
+/**
+ * Adds [text] and/or [files] to a row that already exists (the "Add more to this row?" step).
+ * [finished] is told whether something was added, also when it fails.
+ */
+fun Controller.inboxAppend(
+    tid: Long, rowId: Long, type: ColumnType, columnName: String,
+    files: List<Path> = emptyList(), text: String? = null, finished: (Boolean) -> Unit,
+) {
+    background("Inbox") {
+        try {
+            val columnId = inboxColumnId(this@inboxAppend, tid, type, columnName, false)
+            if (columnId == null) {
+                say("Could not find or make a \"$columnName\" column in Inbox.")
+                finished(false)
+                return@background
+            }
+            var ok = true
+            if (text != null) {
+                val old = ws.grid(tid)?.rows?.firstOrNull { it.id == rowId }?.values?.get(columnId).orEmpty()
+                ok = ws.setCell(tid, rowId, columnId, if (old.isBlank()) text else old + "\n" + text)
+            }
+            for (file in files) if (!ws.addAttachmentFile(tid, rowId, columnId, file, mimeFromName(file.fileName.toString()))) ok = false
+            scheduleSync(tid)
+            say(if (ok) "Added to the same row" else "Added, but something did not fit.")
+            finished(true)
+        } catch (e: Exception) {
+            finished(false)
+            throw e
+        }
+    }
+}
+
+/** The row just saved to the Inbox, offered "Add more to this row?"; [added] counts what was put on it since. */
+class MoreRow(val tableId: Long, val rowId: Long, val added: Int)
+
+/** The little title bar of the panel: title with version and mode, the Compact / Full button, minimise and close. */
+@Composable
+fun PanelTitleBar(c: Controller, drag: @Composable (@Composable () -> Unit) -> Unit, onMinimize: () -> Unit) {
+    val compact = c.panelCompact.value
+    val small = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+    Surface(color = MaterialTheme.colorScheme.surfaceVariant) {
+        Row(Modifier.fillMaxWidth().height(28.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) {
+                drag {
+                    Text(
+                        "Gsheet_Plus panel ${Version.NAME} \u00B7 ${if (compact) "Compact" else "Full"}",
+                        fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth().padding(start = 8.dp),
+                    )
+                }
+            }
+            TextButton(onClick = { c.setPanelCompact(!compact) }, contentPadding = small, modifier = Modifier.height(28.dp)) {
+                Text(if (compact) "Full" else "Compact", fontSize = 12.sp)
+            }
+            TextButton(onClick = onMinimize, contentPadding = small, modifier = Modifier.height(28.dp)) { Text("\u2013", fontSize = 14.sp) }
+            TextButton(onClick = { c.panelOpen.value = false }, contentPadding = small, modifier = Modifier.height(28.dp)) { Text("\u2715", fontSize = 12.sp) }
+        }
     }
 }
 
@@ -150,10 +219,10 @@ private fun WorldClocks() {
         zones.forEach { (city, id) ->
             val time = now.atZone(java.time.ZoneId.of(id))
             Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(time.format(DateTimeFormatter.ofPattern("h:mm a", java.util.Locale.ENGLISH)).lowercase(), style = MaterialTheme.typography.titleMedium)
+                Text(time.format(DateTimeFormatter.ofPattern("h:mm a", java.util.Locale.ENGLISH)).lowercase(), style = MaterialTheme.typography.titleSmall)
                 Text(
                     city + if (time.toLocalDate() != here) " · " + time.format(DateTimeFormatter.ofPattern("EEE")) else "",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
+                    fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
                 )
             }
         }
@@ -179,7 +248,7 @@ private fun MarketStrip() {
             delay(30_000)
         }
     }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         markets.forEach { m ->
             val t = now.atZone(java.time.ZoneId.of(m.zone))
             val minutes = t.hour * 60 + t.minute
@@ -187,12 +256,11 @@ private fun MarketStrip() {
             val open = weekday && minutes >= m.open && minutes < m.close
             Column(
                 Modifier.weight(1f).clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
-                    .background(if (open) Color(0xFF2E7D32) else MaterialTheme.colorScheme.surfaceVariant).padding(vertical = 6.dp),
+                    .background(if (open) Color(0xFF2E7D32) else MaterialTheme.colorScheme.surfaceVariant).padding(vertical = 2.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 val fg = if (open) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
-                Text(m.name, color = fg, fontSize = 13.sp, maxLines = 1)
-                Text(if (open) "open" else "closed", color = fg, fontSize = 12.sp)
+                Text("${m.name} \u00B7 ${if (open) "open" else "closed"}", color = fg, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Clip)
             }
         }
     }
@@ -353,6 +421,15 @@ fun PanelContent(c: Controller) {
     var recorder by remember { mutableStateOf<VoiceRecorder?>(null) }
     var recordFile by remember { mutableStateOf<Path?>(null) }
     var seconds by remember { mutableStateOf(0) }
+    // "Add more to this row?": [more] is the sheet shown now; [extending] is the row a voice / text step is adding to.
+    var more by remember { mutableStateOf<MoreRow?>(null) }
+    var extending by remember { mutableStateOf<MoreRow?>(null) }
+    val afterNew: (Long, Long) -> Unit = { t, r -> if (c.panelAskMore.value) more = MoreRow(t, r, 0) }
+    fun backToMore(added: Boolean) {
+        val e = extending ?: return
+        extending = null
+        more = MoreRow(e.tableId, e.rowId, e.added + if (added) 1 else 0)
+    }
 
     LaunchedEffect(recorder) {
         seconds = 0
@@ -409,6 +486,7 @@ fun PanelContent(c: Controller) {
         val error = r.start(file)
         if (error != null) {
             c.say(error)
+            backToMore(false)
         } else {
             recordFile = file
             recorder = r
@@ -420,7 +498,7 @@ fun PanelContent(c: Controller) {
         if (picked.isEmpty()) return
         // The crop window lives in the main window, so bring it to the front.
         c.showMain.value++
-        c.cropImages(picked) { ready -> if (ready.isNotEmpty()) c.inboxAdd(ColumnType.PICTURE, "Picture", files = ready) }
+        c.cropImages(picked) { ready -> if (ready.isNotEmpty()) c.inboxAdd(ColumnType.PICTURE, "Picture", files = ready, onRow = afterNew) }
     }
 
     val dropNow by rememberUpdatedState<(List<java.io.File>) -> Unit>({ files ->
@@ -443,7 +521,7 @@ fun PanelContent(c: Controller) {
     }
 
     val buttons: List<Pair<String, () -> Unit>> = listOf(
-        "Screenshot" to { grabScreen { image -> c.inboxAdd(ColumnType.PICTURE, "Picture", files = listOf(writeTempPng(image, "Screenshot"))) } },
+        "Screenshot" to { grabScreen { image -> c.inboxAdd(ColumnType.PICTURE, "Picture", files = listOf(writeTempPng(image, "Screenshot")), onRow = afterNew) } },
         "Voice" to { startVoice() },
         "Text" to { text = ""; textDialog = true },
         "Picture file" to { addPictures() },
@@ -454,20 +532,15 @@ fun PanelContent(c: Controller) {
         "+ Add row" to { c.quickAdd.value = true },
     )
 
-    Column(Modifier.fillMaxSize().dragAndDropTarget(shouldStartDragAndDrop = { true }, target = dropTarget).padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(Modifier.fillMaxSize().dragAndDropTarget(shouldStartDragAndDrop = { true }, target = dropTarget).padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         val compact = c.panelCompact.value
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            TextButton(onClick = { c.setPanelCompact(!compact) }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
-                Text(if (compact) "Full panel" else "Compact", fontSize = 12.sp)
-            }
-        }
         WorldClocks()
         MarketStrip()
         if (compact) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 buttons.take(3).forEach { (label, action) ->
-                    OutlinedButton(onClick = action, modifier = Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp)) {
-                        Text(label, maxLines = 1, overflow = TextOverflow.Clip)
+                    OutlinedButton(onClick = action, modifier = Modifier.weight(1f).height(32.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp, vertical = 0.dp)) {
+                        Text(label, maxLines = 1, overflow = TextOverflow.Clip, fontSize = 13.sp)
                     }
                 }
             }
@@ -475,24 +548,23 @@ fun PanelContent(c: Controller) {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
             OutlinedTextField(
                 value = search, onValueChange = { search = it }, placeholder = { Text("Search tables, tags, cell text") },
-                singleLine = true, modifier = Modifier.weight(1f),
+                singleLine = true, modifier = Modifier.weight(1f).height(50.dp), textStyle = androidx.compose.ui.text.TextStyle(fontSize = 13.sp),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { goSearch() }),
             )
-            Button(onClick = { goSearch() }, enabled = search.isNotBlank()) { Text("Go") }
+            Button(onClick = { goSearch() }, enabled = search.isNotBlank(), modifier = Modifier.height(36.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 0.dp)) { Text("Go") }
         }
         buttons.chunked(3).forEach { rowButtons ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 rowButtons.forEach { (label, action) ->
-                    OutlinedButton(onClick = action, modifier = Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp)) {
-                        Text(label, maxLines = 1, overflow = TextOverflow.Clip)
+                    OutlinedButton(onClick = action, modifier = Modifier.weight(1f).height(32.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp, vertical = 0.dp)) {
+                        Text(label, maxLines = 1, overflow = TextOverflow.Clip, fontSize = 13.sp)
                     }
                 }
                 repeat(3 - rowButtons.size) { Box(Modifier.weight(1f)) }
             }
         }
-        OutlinedButton(onClick = { c.clipboardToInbox() }, modifier = Modifier.fillMaxWidth()) { Text("Clipboard to Inbox") }
-        Text("Drop files here to save them to Inbox", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        OutlinedButton(onClick = { c.clipboardToInbox() }, modifier = Modifier.fillMaxWidth().height(32.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp, vertical = 0.dp)) { Text("Clipboard to Inbox (or drop files here)", fontSize = 13.sp) }
         TotalsStrip(c, tick)
         val results = hits
         if (results == null) {
@@ -507,7 +579,7 @@ fun PanelContent(c: Controller) {
                 TextButton(onClick = { hits = null }) { Text("Clear") }
             }
         }
-        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             if (results != null) {
                 if (results.isEmpty()) Text("Nothing found.", style = MaterialTheme.typography.bodySmall)
                 results.forEach { h ->
@@ -521,8 +593,8 @@ fun PanelContent(c: Controller) {
                 tables.chunked(3).forEach { rowTables ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         rowTables.forEach { t ->
-                            Card(Modifier.weight(1f).height(72.dp).clickable { c.openRequest.value = t.id; c.showMain.value++ }) {
-                                Column(Modifier.padding(8.dp)) {
+                            Card(Modifier.weight(1f).height(54.dp).clickable { c.openRequest.value = t.id; c.showMain.value++ }) {
+                                Column(Modifier.padding(6.dp)) {
                                     Text(t.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
                                     Text("${t.rows} rows", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
@@ -576,18 +648,54 @@ fun PanelContent(c: Controller) {
         }
     }
 
+    more?.let { m ->
+        AlertDialog(
+            onDismissRequest = { more = null },
+            title = { Text("Add more to this row?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(if (m.added == 0) "Saved to Inbox." else "Saved to Inbox (+${m.added} added).", style = MaterialTheme.typography.bodySmall)
+                    OutlinedButton(modifier = Modifier.fillMaxWidth(), onClick = { extending = m; more = null; startVoice() }) { Text("Voice note") }
+                    OutlinedButton(modifier = Modifier.fillMaxWidth(), onClick = { extending = m; more = null; text = ""; textDialog = true }) { Text("Text note") }
+                    OutlinedButton(modifier = Modifier.fillMaxWidth(), onClick = {
+                        val picked = chooseFiles("Choose videos", "Videos", "mp4", "mov", "avi", "mkv", "webm", "m4v")
+                        if (picked.isNotEmpty()) {
+                            extending = m
+                            more = null
+                            c.inboxAppend(m.tableId, m.rowId, ColumnType.VIDEO, "Video", files = picked) { ok -> backToMore(ok) }
+                        }
+                    }) { Text("Video file") }
+                    OutlinedButton(modifier = Modifier.fillMaxWidth(), onClick = {
+                        val picked = chooseFiles("Choose files")
+                        if (picked.isNotEmpty()) {
+                            extending = m
+                            more = null
+                            c.inboxAppend(m.tableId, m.rowId, ColumnType.FILE, "File", files = picked) { ok -> backToMore(ok) }
+                        }
+                    }) { Text("File") }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = c.panelAskMore.value, onCheckedChange = { c.setPanelAskMore(it) })
+                        Text("Ask this after each capture", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            },
+            confirmButton = { Button(onClick = { more = null }) { Text("Done") } },
+        )
+    }
     if (textDialog) {
         AlertDialog(
-            onDismissRequest = { textDialog = false },
-            title = { Text("Text for Inbox") },
+            onDismissRequest = { textDialog = false; backToMore(false) },
+            title = { Text(if (extending != null) "Text note for the same row" else "Text for Inbox") },
             text = { OutlinedTextField(value = text, onValueChange = { text = it }, modifier = Modifier.fillMaxWidth().height(140.dp)) },
             confirmButton = {
                 TextButton(enabled = text.isNotBlank(), onClick = {
                     textDialog = false
-                    c.inboxAdd(ColumnType.TEXT, "Description", text = text.trim())
+                    val row = extending
+                    if (row != null) c.inboxAppend(row.tableId, row.rowId, ColumnType.TEXT, "Description", text = text.trim()) { ok -> backToMore(ok) }
+                    else c.inboxAdd(ColumnType.TEXT, "Description", text = text.trim(), onRow = afterNew)
                 }) { Text("Save") }
             },
-            dismissButton = { TextButton(onClick = { textDialog = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { textDialog = false; backToMore(false) }) { Text("Cancel") } },
         )
     }
     if (qrDialog) {
@@ -626,14 +734,17 @@ fun PanelContent(c: Controller) {
                     val file = recordFile
                     recorder = null
                     if (file != null && Files.exists(file) && Files.size(file) > 100) {
-                        c.inboxAdd(ColumnType.AUDIO, "Audio", files = listOf(file), done = "Recording saved to Inbox")
+                        val row = extending
+                        if (row != null) c.inboxAppend(row.tableId, row.rowId, ColumnType.AUDIO, "Audio", files = listOf(file)) { ok -> backToMore(ok) }
+                        else c.inboxAdd(ColumnType.AUDIO, "Audio", files = listOf(file), done = "Recording saved to Inbox", onRow = afterNew)
                     } else {
                         c.say("Nothing was recorded. Check that the microphone is allowed in Windows Settings > Privacy > Microphone.")
+                        backToMore(false)
                     }
                 }) { Text("Stop and save") }
             },
             dismissButton = {
-                TextButton(onClick = { active.stop(); recorder = null }) { Text("Cancel") }
+                TextButton(onClick = { active.stop(); recorder = null; backToMore(false) }) { Text("Cancel") }
             },
         )
     }
