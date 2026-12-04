@@ -18,7 +18,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.WindowPosition
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.debounce
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.Tray
@@ -31,7 +36,7 @@ import java.io.File
 import java.nio.file.Path
 
 object Version {
-    const val NAME = "0.27.1"
+    const val NAME = "0.34.0"
 }
 
 fun main(args: Array<String>) {
@@ -40,6 +45,7 @@ fun main(args: Array<String>) {
     runApp(startFiles)
 }
 
+@OptIn(FlowPreview::class)
 private fun runApp(startFiles: List<String>) = application {
     val appScope = rememberCoroutineScope()
     val controller = remember { Controller(appScope) }
@@ -56,12 +62,43 @@ private fun runApp(startFiles: List<String>) = application {
         tooltip = "Gsheet_Plus",
         onAction = { visible = true },
         menu = {
+            Item("Open panel", onClick = { controller.panelOpen.value = true })
             Item("Quick add row", onClick = { controller.quickAdd.value = true })
             Item("Add to Windows \"Send to\" menu", onClick = { controller.say(installSendToShortcut()); visible = true })
             Item("Open Gsheet_Plus", onClick = { visible = true })
             Item("Exit", onClick = ::exitApplication)
         },
     )
+    val panelState = rememberWindowState(
+        position = controller.settings.panelX?.let { x -> controller.settings.panelY?.let { y -> WindowPosition.Absolute(x.dp, y.dp) } } ?: WindowPosition.PlatformDefault,
+        size = if (controller.panelCompact.value) DpSize(340.dp, 270.dp) else DpSize(400.dp, 700.dp),
+    )
+    LaunchedEffect(controller.panelCompact.value) {
+        panelState.size = if (controller.panelCompact.value) DpSize(340.dp, 270.dp) else DpSize(400.dp, 700.dp)
+    }
+    LaunchedEffect(Unit) {
+        controller.applyShortcut()
+        snapshotFlow { panelState.position }.debounce(800).collect { p ->
+            if (p is WindowPosition.Absolute && controller.panelOpen.value) controller.savePanelPosition(p.x.value.toInt(), p.y.value.toInt())
+        }
+    }
+    LaunchedEffect(controller.showMain.value) { if (controller.showMain.value > 0) visible = true }
+    if (controller.panelOpen.value) {
+        Window(
+            onCloseRequest = { controller.panelOpen.value = false },
+            title = "Gsheet_Plus panel ${Version.NAME}",
+            icon = painterResource("icon.png"),
+            alwaysOnTop = true,
+            visible = !controller.panelHiding.value,
+            state = panelState,
+        ) {
+            MaterialTheme(colorScheme = if (controller.dark.value) darkColorScheme() else lightColorScheme()) {
+                Surface(Modifier.fillMaxSize()) {
+                    if (controller.locked.value) LockScreen(controller) else PanelContent(controller)
+                }
+            }
+        }
+    }
     if (controller.quickAdd.value) {
         Window(
             onCloseRequest = { controller.quickAdd.value = false },

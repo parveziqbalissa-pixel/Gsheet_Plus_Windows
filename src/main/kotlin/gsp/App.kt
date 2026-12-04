@@ -47,6 +47,7 @@ private sealed interface Screen {
     object Tables : Screen
     object Link : Screen
     object Settings : Screen
+    object About : Screen
     class Grid(val id: Long) : Screen
 }
 
@@ -78,6 +79,10 @@ fun App(c: Controller) {
             screen = openTabs.getOrNull((index - 1).coerceAtLeast(0))?.let { Screen.Grid(it) } ?: Screen.Tables
         }
     }
+    LaunchedEffect(c.openRequest.value) {
+        c.openRequest.value?.let { id -> if (id in names) openTable(id); c.openRequest.value = null }
+    }
+    LaunchedEffect(c.searchRequest.value) { if (c.searchRequest.value != null) screen = Screen.Tables }
     Column(Modifier.fillMaxSize()) {
         if (openTabs.isNotEmpty()) {
             val current = (screen as? Screen.Grid)?.id
@@ -111,7 +116,8 @@ fun App(c: Controller) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when (val s = screen) {
                 Screen.Tables -> TableListScreen(c, onOpen = ::openTable, onLink = { screen = Screen.Link }, onSettings = { screen = Screen.Settings })
-                Screen.Settings -> SettingsScreen(c, onBack = { screen = Screen.Tables })
+                Screen.Settings -> SettingsScreen(c, onBack = { screen = Screen.Tables }, onAbout = { screen = Screen.About })
+                Screen.About -> AboutScreen(c, onBack = { screen = Screen.Settings })
                 Screen.Link -> LinkScreen(c, onBack = { screen = Screen.Tables }, onOpen = ::openTable)
                 is Screen.Grid -> key(s.id) { GridScreen(c, s.id, onBack = { screen = Screen.Tables }) }
             }
@@ -129,6 +135,9 @@ private fun TableListScreen(c: Controller, onOpen: (Long) -> Unit, onLink: () ->
     }
     val tables = remember(tick) { c.ws.summaries() }
     var search by remember { mutableStateOf("") }
+    LaunchedEffect(c.searchRequest.value) {
+        c.searchRequest.value?.let { search = it; c.searchRequest.value = null }
+    }
     var creating by remember { mutableStateOf(false) }
     var binOpen by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<Long?>(null) }
@@ -173,6 +182,7 @@ private fun TableListScreen(c: Controller, onOpen: (Long) -> Unit, onLink: () ->
             }
             TextButton(onClick = { binOpen = true }) { Text("Bin") }
             if (c.hasPin.value) TextButton(onClick = { c.lockNow() }) { Text("Lock") }
+            TextButton(onClick = { c.panelOpen.value = true }) { Text("Panel") }
             TextButton(onClick = onSettings) { Text("Settings") }
         }
         HorizontalDivider()
@@ -356,13 +366,14 @@ private fun LinkScreen(c: Controller, onBack: () -> Unit, onOpen: (Long) -> Unit
 }
 
 @Composable
-private fun SettingsScreen(c: Controller, onBack: () -> Unit) {
+private fun SettingsScreen(c: Controller, onBack: () -> Unit, onAbout: () -> Unit) {
     var confirmSignOut by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = onBack) { Text("‹ Tables") }
             Text("Settings", style = MaterialTheme.typography.titleLarge)
         }
+        Button(onClick = onAbout) { Text("About, help and setup check") }
         HorizontalDivider()
         Text("Google account", style = MaterialTheme.typography.titleMedium)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -403,6 +414,35 @@ private fun SettingsScreen(c: Controller, onBack: () -> Unit) {
             }
         }
         Text("New pictures are shrunk before they are saved and uploaded, so they take much less space. Videos are added as they are (this PC does not shrink videos).", style = MaterialTheme.typography.bodySmall)
+        HorizontalDivider()
+        Text("Panel shortcut and mode", style = MaterialTheme.typography.titleMedium)
+        Text("Press the shortcut anywhere in Windows to show or hide the panel.", style = MaterialTheme.typography.bodySmall)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            GlobalHotKey.choices.forEach { choice ->
+                FilterChip(selected = c.panelShortcut.value == choice, onClick = { c.setPanelShortcut(choice) }, label = { Text(choice) })
+            }
+        }
+        c.shortcutError.value?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(selected = !c.panelCompact.value, onClick = { c.setPanelCompact(false) }, label = { Text("Full panel") })
+            FilterChip(selected = c.panelCompact.value, onClick = { c.setPanelCompact(true) }, label = { Text("Compact strip") })
+        }
+        HorizontalDivider()
+        Text("Panel tables", style = MaterialTheme.typography.titleMedium)
+        Text("The floating panel (tray icon > Open panel, or the Panel button) shows the tables you tick here, in the order you tick them. Tick 4 and it shows 4; tick 10 and it shows 10. Nothing ticked: pinned tables first, then the most recent.", style = MaterialTheme.typography.bodySmall)
+        val panelPick = c.panelTables.value
+        val allTables = remember(panelPick) { c.ws.summaries() }
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            allTables.forEach { t ->
+                val index = panelPick.indexOf(t.id)
+                FilterChip(
+                    selected = index >= 0,
+                    onClick = { c.setPanelTables(if (index >= 0) panelPick - t.id else panelPick + t.id) },
+                    label = { Text(if (index >= 0) "${index + 1}.  ${t.name}" else t.name) },
+                )
+            }
+        }
+        if (panelPick.isNotEmpty()) TextButton(onClick = { c.setPanelTables(emptyList()) }) { Text("Back to automatic") }
         HorizontalDivider()
         Text("Report letterhead", style = MaterialTheme.typography.titleMedium)
         val header = c.reportHeader.value

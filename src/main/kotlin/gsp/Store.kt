@@ -48,6 +48,8 @@ class Row(
     var sourceRow: Int? = null,
     /** Height set by dragging the row border, in dp (null = default). */
     var height: Int? = null,
+    /** When the row was added on this PC (null for rows made before this was recorded and for rows that came from the Sheet). */
+    var createdAt: Long? = null,
 )
 
 class Attachment(
@@ -117,7 +119,7 @@ class TableData(val id: Long, var name: String) {
         val gridRows = rows.map { row ->
             val values = HashMap(row.values)
             applyCalculatedColumns(cols, values)
-            GridRow(row.id, values, row.color, sheetRow = row.sourceRow, height = row.height)
+            GridRow(row.id, values, row.color, sheetRow = row.sourceRow, height = row.height, createdAt = row.createdAt)
         }
         return GridData(id, name, cols, gridRows)
     }
@@ -532,7 +534,7 @@ class Workspace(val dir: Path) {
 
     fun addRow(tableId: Long): Long? = synchronized(lock) {
         val table = find(tableId) ?: return null
-        val row = Row(table.newId())
+        val row = Row(table.newId(), createdAt = System.currentTimeMillis())
         for (c in table.columns) {
             if (c.type.isAttachment || c.type == ColumnType.CALC) continue
             val initial = c.toGrid().initialValue()
@@ -643,7 +645,7 @@ class Workspace(val dir: Path) {
         var pasted = 0
         var skipped = 0
         for (sourceRow in clip.cells) {
-            val row = Row(table.newId())
+            val row = Row(table.newId(), createdAt = System.currentTimeMillis())
             for (c in table.columns) {
                 if (c.type.isAttachment || c.type == ColumnType.CALC) continue
                 val initial = c.toGrid().initialValue()

@@ -7,9 +7,11 @@ plugins {
 }
 
 group = "com.gsheetplus"
-version = "0.27.1"
+version = "0.34.0"
 
 dependencies {
+    implementation("net.java.dev.jna:jna-platform:5.14.0")
+    implementation("com.google.zxing:core:3.5.3")
     implementation(compose.desktop.currentOs)
     implementation(compose.material3)
     implementation(compose.foundation)

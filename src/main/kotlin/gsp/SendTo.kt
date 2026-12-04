@@ -89,7 +89,7 @@ fun installSendToShortcut(): String {
 }
 
 /** The kind of column (and table) that suits these files. */
-private fun kindFor(files: List<Path>): Triple<ColumnType, String, String> {
+internal fun kindFor(files: List<Path>): Triple<ColumnType, String, String> {
     val mimes = files.map { mimeFromName(it.fileName.toString()) }
     return when {
         mimes.all { it.startsWith("image/") } -> Triple(ColumnType.PICTURE, "Pictures", "Pictures")

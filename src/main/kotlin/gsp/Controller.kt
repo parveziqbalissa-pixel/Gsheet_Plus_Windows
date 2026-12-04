@@ -44,6 +44,65 @@ class Controller(private val scope: CoroutineScope) {
     val locked = mutableStateOf(settings.pinHash != null)
     val hasPin = mutableStateOf(settings.pinHash != null)
     val quickAdd = mutableStateOf(false)
+
+    // ----- floating panel -----
+    val panelOpen = mutableStateOf(false)
+    /** True while the panel is hidden so it is not in a screenshot. */
+    val panelHiding = mutableStateOf(false)
+    /** Set by the panel: the main window shows the Tables list searching for this text. */
+    val searchRequest = mutableStateOf<String?>(null)
+    /** Set by the panel: the main window opens this table. */
+    val openRequest = mutableStateOf<Long?>(null)
+    /** Raised by the panel to bring the main window to the front. */
+    val showMain = mutableStateOf(0)
+    val panelTables = mutableStateOf(settings.panelTables)
+    val panelTotals = mutableStateOf(settings.panelTotals)
+    val panelCompact = mutableStateOf(settings.panelCompact)
+    val panelShortcut = mutableStateOf(settings.panelShortcut)
+    val shortcutError = mutableStateOf<String?>(null)
+
+    fun setPanelCompact(value: Boolean) {
+        panelCompact.value = value
+        settings.panelCompact = value
+        settings.save()
+    }
+
+    fun savePanelPosition(x: Int, y: Int) {
+        settings.panelX = x
+        settings.panelY = y
+        settings.save()
+    }
+
+    /** (Re)registers the global shortcut that shows or hides the panel. */
+    fun applyShortcut() {
+        shortcutError.value = GlobalHotKey.register(panelShortcut.value) { panelOpen.value = !panelOpen.value }
+    }
+
+    fun setPanelShortcut(value: String) {
+        panelShortcut.value = value
+        settings.panelShortcut = value
+        settings.save()
+        applyShortcut()
+    }
+    val panelTemplates = mutableStateOf(settings.panelTemplates)
+
+    fun setPanelTotals(list: List<PanelTotal>) {
+        panelTotals.value = list
+        settings.panelTotals = list
+        settings.save()
+    }
+
+    fun setPanelTemplates(list: List<PanelTemplate>) {
+        panelTemplates.value = list
+        settings.panelTemplates = list
+        settings.save()
+    }
+
+    fun setPanelTables(list: List<Long>) {
+        panelTables.value = list
+        settings.panelTables = list
+        settings.save()
+    }
     /** Files sent from Windows Explorer ("Send to") that wait for the user to choose where they go. */
     val cropJob = mutableStateOf<CropJob?>(null)
     val incoming = mutableStateOf<List<java.nio.file.Path>>(emptyList())
