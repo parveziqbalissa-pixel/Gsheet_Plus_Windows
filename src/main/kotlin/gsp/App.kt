@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -116,7 +117,19 @@ fun App(c: Controller) {
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when (val s = screen) {
-                Screen.Tables -> TableListScreen(c, onOpen = ::openTable, onLink = { screen = Screen.Link }, onSettings = { screen = Screen.Settings })
+                Screen.Tables -> androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+                    val showPane = c.panelInApp.value && maxWidth >= 900.dp
+                    Row(Modifier.fillMaxSize()) {
+                        Box(Modifier.weight(1f).fillMaxHeight()) {
+                            TableListScreen(c, onOpen = ::openTable, onLink = { screen = Screen.Link }, onSettings = { screen = Screen.Settings })
+                        }
+                        if (showPane) {
+                            androidx.compose.material3.VerticalDivider()
+                            // The same panel as the floating one: clocks, markets, search, capture buttons, Today / Due / Quick.
+                            Box(Modifier.width(380.dp).fillMaxHeight()) { PanelContent(c, forceFull = true) }
+                        }
+                    }
+                }
                 Screen.Settings -> SettingsScreen(c, onBack = { screen = Screen.Tables }, onAbout = { screen = Screen.About })
                 Screen.About -> AboutScreen(c, onBack = { screen = Screen.Settings })
                 Screen.Link -> LinkScreen(c, onBack = { screen = Screen.Tables }, onOpen = ::openTable)
@@ -424,6 +437,9 @@ private fun SettingsScreen(c: Controller, onBack: () -> Unit, onAbout: () -> Uni
             }
         }
         c.shortcutError.value?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(selected = c.panelInApp.value, onClick = { c.setPanelInApp(!c.panelInApp.value) }, label = { Text("Show the panel inside this window (wide windows)") })
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(selected = !c.panelCompact.value, onClick = { c.setPanelCompact(false) }, label = { Text("Full panel") })
             FilterChip(selected = c.panelCompact.value, onClick = { c.setPanelCompact(true) }, label = { Text("Compact strip") })

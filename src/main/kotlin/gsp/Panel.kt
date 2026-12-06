@@ -437,7 +437,7 @@ private fun DatedItem(c: Controller, row: DatedRow, subtitle: String, late: Bool
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalComposeUiApi::class)
 @Composable
-fun PanelContent(c: Controller) {
+fun PanelContent(c: Controller, forceFull: Boolean = false) {
     val scope = rememberCoroutineScope()
     var tick by remember { mutableStateOf(0L) }
     DisposableEffect(Unit) {
@@ -570,7 +570,7 @@ fun PanelContent(c: Controller) {
     )
 
     Column(Modifier.fillMaxSize().dragAndDropTarget(shouldStartDragAndDrop = { true }, target = dropTarget).padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        val compact = c.panelCompact.value
+        val compact = c.panelCompact.value && !forceFull
         WorldClocks()
         MarketStrip()
         SaveToPicker(c, tick)

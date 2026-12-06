@@ -35,6 +35,8 @@ class AppSettings(private val file: Path) {
     var panelAskMore: Boolean = true
     /** Keep the panel's Save to table between runs (otherwise Inbox every time the app starts). */
     var panelRemember: Boolean = false
+    /** Show the panel as a side pane inside the main window (when the window is wide enough). */
+    var panelInApp: Boolean = true
     var panelTargetId: Long? = null
     /** Global key combination that shows or hides the panel: "Ctrl+Alt+G", "Ctrl+Alt+Space", "Win+Shift+G" or "Off". */
     var panelShortcut: String = "Ctrl+Alt+G"
@@ -64,6 +66,7 @@ class AppSettings(private val file: Path) {
                 panelCompact = o["panelCompact"] == true
                 panelAskMore = o["panelAskMore"] != false
                 panelRemember = o["panelRemember"] == true
+                panelInApp = o["panelInApp"] != false
                 panelTargetId = (o["panelTargetId"] as? Number)?.toLong()
                 panelShortcut = (o["panelShortcut"] as? String)?.takeIf { it in GlobalHotKey.choices } ?: "Ctrl+Alt+G"
                 panelX = (o["panelX"] as? Number)?.toInt()
@@ -91,7 +94,7 @@ class AppSettings(private val file: Path) {
                 "syncSeconds" to syncSeconds, "dark" to dark, "pictureRows" to pictureRows, "pictureMaxSide" to pictureMaxSide,
                 "reportBusiness" to reportBusiness, "reportLine2" to reportLine2, "reportLogo" to reportLogo,
                 "dailyBackup" to dailyBackup, "pinSalt" to pinSalt, "pinHash" to pinHash,
-                "tableView" to tableView, "tableZoom" to tableZoom.toDouble(), "tableSort" to tableSort, "panelTables" to panelTables, "panelCompact" to panelCompact, "panelAskMore" to panelAskMore, "panelRemember" to panelRemember, "panelTargetId" to panelTargetId, "panelShortcut" to panelShortcut, "panelX" to panelX, "panelY" to panelY,
+                "tableView" to tableView, "tableZoom" to tableZoom.toDouble(), "tableSort" to tableSort, "panelTables" to panelTables, "panelCompact" to panelCompact, "panelAskMore" to panelAskMore, "panelRemember" to panelRemember, "panelInApp" to panelInApp, "panelTargetId" to panelTargetId, "panelShortcut" to panelShortcut, "panelX" to panelX, "panelY" to panelY,
                 "panelTotals" to panelTotals.map { mapOf("name" to it.name, "tableId" to it.tableId, "columnId" to it.columnId, "period" to it.period) },
                 "panelTemplates" to panelTemplates.map { t ->
                     mapOf("name" to t.name, "tableId" to t.tableId, "values" to t.values.mapKeys { it.key.toString() }, "askColumnId" to t.askColumnId)
