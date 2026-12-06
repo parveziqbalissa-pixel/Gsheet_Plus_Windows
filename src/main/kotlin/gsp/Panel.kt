@@ -690,10 +690,10 @@ fun rememberCaptureTools(c: Controller): CaptureTools {
 
 // ----- Today / Due / Quick (shown in the flyouts) -----
 
-class DatedState(val today: List<DatedRow>, val due: List<DatedRow>)
+internal class DatedState(val today: List<DatedRow>, val due: List<DatedRow>)
 
 @Composable
-fun rememberDated(c: Controller, tick: Long): DatedState {
+internal fun rememberDated(c: Controller, tick: Long): DatedState {
     val todayDate = java.time.LocalDate.now()
     // Scanned off the UI thread, a moment after the last change, so big tables do not make the window stutter.
     val dated by produceState(emptyList<DatedRow>(), tick) {
@@ -710,7 +710,7 @@ fun rememberDated(c: Controller, tick: Long): DatedState {
 
 /** [tab] 1 = Today, 2 = Due, 3 = Quick (totals and templates). */
 @Composable
-fun FlyoutContent(c: Controller, tab: Int, dated: DatedState, tick: Long) {
+internal fun FlyoutContent(c: Controller, tab: Int, dated: DatedState, tick: Long) {
     val todayDate = java.time.LocalDate.now()
     var todayFilter by remember { mutableStateOf(0) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
