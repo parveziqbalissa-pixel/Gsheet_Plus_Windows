@@ -29,6 +29,9 @@ import androidx.compose.ui.window.Window
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.Tray
 import androidx.compose.runtime.getValue
@@ -40,13 +43,38 @@ import java.io.File
 import java.nio.file.Path
 
 object Version {
-    const val NAME = "0.38.0"
+    const val NAME = "0.39.0"
+}
+
+/** Writes what went wrong to Gsheet_Plus_crash.log in the user folder and tells the person, instead of failing silently. */
+private fun reportCrash(error: Throwable) {
+    val text = java.io.StringWriter().also { error.printStackTrace(java.io.PrintWriter(it)) }.toString()
+    val log = File(System.getProperty("user.home"), "Gsheet_Plus_crash.log")
+    runCatching { log.appendText("${java.time.LocalDateTime.now()}  v${Version.NAME}\n$text\n") }
+    runCatching {
+        javax.swing.JOptionPane.showMessageDialog(
+            null,
+            "Gsheet_Plus stopped because of an error.\nDetails were saved to:\n${log.absolutePath}\n\n${error.javaClass.simpleName}: ${error.message}",
+            "Gsheet_Plus ${Version.NAME}",
+            javax.swing.JOptionPane.ERROR_MESSAGE,
+        )
+    }
 }
 
 fun main(args: Array<String>) {
     val startFiles = args.filter { File(it).isFile }
+    // A crash in the window code used to leave a hidden copy running, so every later start did nothing.
+    Thread.setDefaultUncaughtExceptionHandler { _, error ->
+        reportCrash(error)
+        kotlin.system.exitProcess(1)
+    }
     if (!SingleInstance.claim(startFiles)) return
-    runApp(startFiles)
+    try {
+        runApp(startFiles)
+    } catch (e: Throwable) {
+        reportCrash(e)
+        kotlin.system.exitProcess(1)
+    }
 }
 
 @OptIn(FlowPreview::class)
@@ -66,64 +94,14 @@ private fun runApp(startFiles: List<String>) = application {
         tooltip = "Gsheet_Plus",
         onAction = { visible = true },
         menu = {
-            Item("Open panel", onClick = { controller.panelOpen.value = true })
             Item("Quick add row", onClick = { controller.quickAdd.value = true })
             Item("Add to Windows \"Send to\" menu", onClick = { controller.say(installSendToShortcut()); visible = true })
             Item("Open Gsheet_Plus", onClick = { visible = true })
             Item("Exit", onClick = ::exitApplication)
         },
     )
-    val panelState = rememberWindowState(
-        position = controller.settings.panelX?.let { x -> controller.settings.panelY?.let { y -> WindowPosition.Absolute(x.dp, y.dp) } } ?: WindowPosition.PlatformDefault,
-        size = if (controller.panelCompact.value) DpSize(340.dp, 216.dp) else DpSize(380.dp, 590.dp),
-    )
-    LaunchedEffect(controller.panelCompact.value) {
-        panelState.size = if (controller.panelCompact.value) DpSize(340.dp, 216.dp) else DpSize(380.dp, 590.dp)
-    }
-    LaunchedEffect(Unit) {
-        controller.applyShortcut()
-        snapshotFlow { panelState.position }.debounce(800).collect { p ->
-            if (p is WindowPosition.Absolute && controller.panelOpen.value) controller.savePanelPosition(p.x.value.toInt(), p.y.value.toInt())
-        }
-    }
+    LaunchedEffect(Unit) { controller.applyShortcut() }
     LaunchedEffect(controller.showMain.value) { if (controller.showMain.value > 0) visible = true }
-    if (controller.panelOpen.value) {
-        Window(
-            onCloseRequest = { controller.panelOpen.value = false },
-            title = "Gsheet_Plus panel ${Version.NAME}",
-            icon = painterResource("icon.png"),
-            alwaysOnTop = true,
-            undecorated = true,
-            resizable = false,
-            visible = !controller.panelHiding.value,
-            state = panelState,
-        ) {
-            MaterialTheme(colorScheme = if (controller.dark.value) darkColorScheme() else lightColorScheme()) {
-                Surface(Modifier.fillMaxSize()) {
-                    Column(Modifier.fillMaxSize().border(1.dp, MaterialTheme.colorScheme.outline)) {
-                        PanelTitleBar(
-                            controller,
-                            drag = { content ->
-                                val density = LocalDensity.current.density
-                                Box(
-                                    Modifier.pointerInput(density) {
-                                        detectDragGestures { change, amount ->
-                                            change.consume()
-                                            window.setLocation(window.x + (amount.x / density).toInt(), window.y + (amount.y / density).toInt())
-                                        }
-                                    },
-                                ) { content() }
-                            },
-                            onMinimize = { panelState.isMinimized = true },
-                        )
-                        Box(Modifier.weight(1f).fillMaxWidth()) {
-                            if (controller.locked.value) LockScreen(controller) else PanelContent(controller)
-                        }
-                    }
-                }
-            }
-        }
-    }
     if (controller.quickAdd.value) {
         Window(
             onCloseRequest = { controller.quickAdd.value = false },
@@ -139,13 +117,43 @@ private fun runApp(startFiles: List<String>) = application {
             }
         }
     }
+    val mainState = rememberWindowState(width = 1280.dp, height = 800.dp)
+    val firstLayout = remember { booleanArrayOf(true) }
+    LaunchedEffect(controller.mini.value) {
+        val area = java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds
+        if (controller.mini.value) {
+            // One quarter of the usable screen, in its bottom-right corner.
+            val w = area.width / 2
+            val h = area.height / 2
+            mainState.placement = androidx.compose.ui.window.WindowPlacement.Floating
+            mainState.size = DpSize(w.dp, h.dp)
+            mainState.position = WindowPosition.Absolute((area.x + area.width - w).dp, (area.y + area.height - h).dp)
+        } else if (!firstLayout[0]) {
+            mainState.placement = androidx.compose.ui.window.WindowPlacement.Maximized
+        }
+        firstLayout[0] = false
+    }
     Window(
-        visible = visible,
+        // Hidden for a moment while a screen area is being chosen, so the window is not in the picture.
+        visible = visible && !controller.panelHiding.value,
         onCloseRequest = ::exitApplication,
         title = "Gsheet_Plus ${Version.NAME}",
         icon = painterResource("icon.png"),
-        state = rememberWindowState(width = 1280.dp, height = 800.dp),
+        state = mainState,
+        onPreviewKeyEvent = { e ->
+            if (e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown && e.isCtrlPressed && e.key == androidx.compose.ui.input.key.Key.K) {
+                controller.focusSearch.value++
+                true
+            } else false
+        },
     ) {
+        LaunchedEffect(controller.showMain.value) {
+            if (controller.showMain.value > 0) {
+                mainState.isMinimized = false
+                window.toFront()
+                window.requestFocus()
+            }
+        }
         LaunchedEffect(Unit) {
             if (controller.restoredAtStart) controller.say("Backup restored")
             if (controller.dailyBackup.value) controller.backupNow(quiet = true)

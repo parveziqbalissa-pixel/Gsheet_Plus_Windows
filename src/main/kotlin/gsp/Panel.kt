@@ -47,6 +47,19 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.AttachFile
+import androidx.compose.material.icons.outlined.ContentPaste
+import androidx.compose.material.icons.outlined.CropFree
+import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.QrCodeScanner
+import androidx.compose.material.icons.outlined.Videocam
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
@@ -157,7 +170,7 @@ class MoreRow(val tableId: Long, val rowId: Long, val added: Int)
 
 /** "Save to: Inbox" with a menu of all tables; the choice is used by every capture from the panel. */
 @Composable
-private fun SaveToPicker(c: Controller, tick: Long) {
+internal fun SaveToPicker(c: Controller, tick: Long) {
     var open by remember { mutableStateOf(false) }
     val tables = remember(tick, open) { c.ws.summaries() }
     val chosen = c.panelTarget.value?.let { id -> tables.firstOrNull { it.id == id } }
@@ -237,7 +250,7 @@ private fun panelTableList(c: Controller): List<Workspace.Summary> {
 
 /** New York, London and Helsinki time (daylight saving is handled by Windows time zone data). */
 @Composable
-private fun WorldClocks() {
+internal fun WorldClocks() {
     var now by remember { mutableStateOf(java.time.Instant.now()) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -272,7 +285,7 @@ private val markets = listOf(
 
 /** Green when the exchange is open now (weekdays only; public holidays are not known). */
 @Composable
-private fun MarketStrip() {
+internal fun MarketStrip() {
     var now by remember { mutableStateOf(java.time.Instant.now()) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -352,7 +365,7 @@ fun Controller.inboxFiles(paths: List<Path>) {
 
 /** A coloured dot, the last sync result, and a button that syncs every linked table now. */
 @Composable
-private fun SyncLight(c: Controller, linked: List<Long>) {
+internal fun SyncLight(c: Controller, linked: List<Long>) {
     val status = c.status.value
     val (color, label) = when {
         linked.isEmpty() -> Color(0xFF888780) to "No Sheet-linked tables"
@@ -372,7 +385,7 @@ private fun SyncLight(c: Controller, linked: List<Long>) {
 }
 
 /** A row that may belong on Today or Due: [dates] are its DATE values, [createdAt] when it was added here (or null). */
-private class DatedRow(
+internal class DatedRow(
     val tableId: Long, val tableName: String, val rowId: Long, val title: String,
     val dates: List<java.time.LocalDate>, val createdAt: Long?, val checkboxId: Long?, val done: Boolean,
 ) {
@@ -380,7 +393,7 @@ private class DatedRow(
     val createdDate: java.time.LocalDate? get() = createdAt?.let { java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault()).toLocalDate() }
 }
 
-private fun datedRows(c: Controller): List<DatedRow> {
+internal fun datedRows(c: Controller): List<DatedRow> {
     val out = ArrayList<DatedRow>()
     for (summary in c.ws.summaries()) {
         val grid = c.ws.grid(summary.id) ?: continue
@@ -413,7 +426,7 @@ private fun searchHits(c: Controller, text: String): List<Hit> {
 }
 
 @Composable
-private fun DatedItem(c: Controller, row: DatedRow, subtitle: String, late: Boolean) {
+internal fun DatedItem(c: Controller, row: DatedRow, subtitle: String, late: Boolean) {
     Row(
         Modifier.fillMaxWidth().clickable { c.openRequest.value = row.tableId; c.showMain.value++ }.padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -433,27 +446,29 @@ private fun DatedItem(c: Controller, row: DatedRow, subtitle: String, late: Bool
     }
 }
 
-// ----- the panel -----
+// ----- capture tools: one set, shared by the dock, the command bar and the shortcuts -----
 
+class CaptureAction(val slash: String, val label: String, val icon: ImageVector, val run: () -> Unit)
+
+class CaptureTools(val actions: List<CaptureAction>, val dropTarget: DragAndDropTarget)
+
+val LocalCaptureTools = compositionLocalOf<CaptureTools?> { null }
+
+/**
+ * Builds the capture actions and shows their dialogs (text note, QR / Bar, recording, "Add more to this row?").
+ * Call it once, high in the window; everything that starts a capture uses the returned [CaptureTools].
+ */
 @OptIn(ExperimentalFoundationApi::class, ExperimentalComposeUiApi::class)
 @Composable
-fun PanelContent(c: Controller, forceFull: Boolean = false) {
+fun rememberCaptureTools(c: Controller): CaptureTools {
     val scope = rememberCoroutineScope()
-    var tick by remember { mutableStateOf(0L) }
-    DisposableEffect(Unit) {
-        val stop = c.ws.changes.listen { tick = it }
-        onDispose { stop() }
-    }
-    val tables = remember(tick, c.panelTables.value) { panelTableList(c) }
-    val linked = remember(tick) { c.ws.linkedTableIds() }
-    var search by remember { mutableStateOf("") }
     var textDialog by remember { mutableStateOf(false) }
     var text by remember { mutableStateOf("") }
     var qrDialog by remember { mutableStateOf(false) }
     var recorder by remember { mutableStateOf<VoiceRecorder?>(null) }
     var recordFile by remember { mutableStateOf<Path?>(null) }
     var seconds by remember { mutableStateOf(0) }
-    // "Add more to this row?": [more] is the sheet shown now; [extending] is the row a voice / text step is adding to.
+    // "Add more to this row?": [more] is the box shown now; [extending] is the row a voice / text step is adding to.
     var more by c.addMore
     var extending by remember { mutableStateOf<MoreRow?>(null) }
     val afterNew: (Long, Long) -> Unit = { t, r -> if (c.panelAskMore.value) more = MoreRow(t, r, 0) }
@@ -471,35 +486,7 @@ fun PanelContent(c: Controller, forceFull: Boolean = false) {
         }
     }
 
-    var tab by remember { mutableStateOf(0) }
-    var hits by remember { mutableStateOf<List<Hit>?>(null) }
-    val todayDate = java.time.LocalDate.now()
-    // Scanned off the UI thread, a moment after the last change, so big tables do not make the panel stutter.
-    val dated by produceState(emptyList<DatedRow>(), tick) {
-        delay(300)
-        value = withContext(Dispatchers.Default) { datedRows(c) }
-    }
-    var todayFilter by remember { mutableStateOf(0) }
-    val todayRows = remember(dated) {
-        dated.filter { todayDate in it.dates || it.createdDate == todayDate }
-            .sortedWith(compareByDescending<DatedRow> { it.createdAt ?: 0L }.thenBy { it.title })
-    }
-    val dueRows = remember(dated) { dated.filter { !it.done && (it.first ?: java.time.LocalDate.MAX) <= todayDate }.sortedBy { it.first } }
-
-    fun goSearch(openFirst: Boolean = false) {
-        if (search.trim().length < 2) {
-            c.say("Type at least 2 letters to search.")
-            return
-        }
-        val found = searchHits(c, search)
-        hits = found
-        if (openFirst && found.isNotEmpty()) {
-            c.openRequest.value = found.first().tableId
-            c.showMain.value++
-        }
-    }
-
-    /** Hides the panel, lets the person choose an area of the screen, and gives the picture to [use]. */
+    /** Hides the window, lets the person choose an area of the screen, and gives the picture to [use]. */
     fun grabScreen(onCancel: () -> Unit = {}, use: (BufferedImage) -> Unit) {
         c.panelHiding.value = true
         scope.launch {
@@ -533,8 +520,6 @@ fun PanelContent(c: Controller, forceFull: Boolean = false) {
     fun addPictures() {
         val picked = chooseFiles("Choose pictures", "Pictures", "jpg", "jpeg", "png", "gif", "bmp", "webp")
         if (picked.isEmpty()) return
-        // The crop window lives in the main window, so bring it to the front.
-        c.showMain.value++
         c.cropImages(picked) { ready -> if (ready.isNotEmpty()) c.inboxAdd(ColumnType.PICTURE, "Picture", files = ready, onRow = afterNew) }
     }
 
@@ -557,134 +542,28 @@ fun PanelContent(c: Controller, forceFull: Boolean = false) {
         }
     }
 
-    val buttons: List<Pair<String, () -> Unit>> = listOf(
-        "Screenshot" to { grabScreen { image -> c.inboxAdd(ColumnType.PICTURE, "Picture", files = listOf(writeTempPng(image, "Screenshot")), onRow = afterNew) } },
-        "Voice" to { startVoice() },
-        "Text" to { text = ""; textDialog = true },
-        "Picture file" to { addPictures() },
-        "Video" to { chooseFiles("Choose videos", "Videos", "mp4", "mov", "avi", "mkv", "webm", "m4v").takeIf { it.isNotEmpty() }?.let { c.inboxAdd(ColumnType.VIDEO, "Video", files = it) } ; Unit },
-        "QR / Bar" to { qrDialog = true },
-        "Document" to { chooseFiles("Choose documents", "Documents", "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt").takeIf { it.isNotEmpty() }?.let { c.inboxAdd(ColumnType.FILE, "File", files = it) } ; Unit },
-        "File" to { chooseFiles("Choose files").takeIf { it.isNotEmpty() }?.let { c.inboxAdd(ColumnType.FILE, "File", files = it) } ; Unit },
-        "+ Add row" to { c.quickAdd.value = true },
+    val actions = listOf(
+        CaptureAction("/shot", "Screenshot area", Icons.Outlined.CropFree) {
+            grabScreen { image -> c.inboxAdd(ColumnType.PICTURE, "Picture", files = listOf(writeTempPng(image, "Screenshot")), onRow = afterNew) }
+        },
+        CaptureAction("/pic", "Picture file", Icons.Outlined.Image) { addPictures() },
+        CaptureAction("/voice", "Voice note", Icons.Outlined.Mic) { startVoice() },
+        CaptureAction("/text", "Text note", Icons.Outlined.Edit) { text = ""; textDialog = true },
+        CaptureAction("/video", "Video file", Icons.Outlined.Videocam) {
+            chooseFiles("Choose videos", "Videos", "mp4", "mov", "avi", "mkv", "webm", "m4v").takeIf { it.isNotEmpty() }
+                ?.let { c.inboxAdd(ColumnType.VIDEO, "Video", files = it, onRow = afterNew) }
+        },
+        CaptureAction("/qr", "QR / Bar code", Icons.Outlined.QrCodeScanner) { qrDialog = true },
+        CaptureAction("/doc", "Document", Icons.Outlined.Description) {
+            chooseFiles("Choose documents", "Documents", "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt").takeIf { it.isNotEmpty() }
+                ?.let { c.inboxAdd(ColumnType.FILE, "File", files = it, onRow = afterNew) }
+        },
+        CaptureAction("/file", "File", Icons.Outlined.AttachFile) {
+            chooseFiles("Choose files").takeIf { it.isNotEmpty() }?.let { c.inboxAdd(ColumnType.FILE, "File", files = it, onRow = afterNew) }
+        },
+        CaptureAction("/clip", "Clipboard to Inbox", Icons.Outlined.ContentPaste) { c.clipboardToInbox() },
+        CaptureAction("/row", "Add row", Icons.Outlined.Add) { c.quickAdd.value = true },
     )
-
-    Column(Modifier.fillMaxSize().dragAndDropTarget(shouldStartDragAndDrop = { true }, target = dropTarget).padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        val compact = c.panelCompact.value && !forceFull
-        WorldClocks()
-        MarketStrip()
-        SaveToPicker(c, tick)
-        if (compact) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                buttons.take(3).forEach { (label, action) ->
-                    OutlinedButton(onClick = action, modifier = Modifier.weight(1f).height(32.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp, vertical = 0.dp)) {
-                        Text(label, maxLines = 1, overflow = TextOverflow.Clip, fontSize = 13.sp)
-                    }
-                }
-            }
-        } else {
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            OutlinedTextField(
-                value = search, onValueChange = { search = it }, placeholder = { Text("Search tables, tags, cell text") },
-                singleLine = true, modifier = Modifier.weight(1f).height(50.dp), textStyle = androidx.compose.ui.text.TextStyle(fontSize = 13.sp),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { goSearch(openFirst = true) }),
-            )
-            Button(onClick = { goSearch() }, enabled = search.isNotBlank(), modifier = Modifier.height(36.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 0.dp)) { Text("Go") }
-        }
-        buttons.chunked(3).forEach { rowButtons ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                rowButtons.forEach { (label, action) ->
-                    OutlinedButton(onClick = action, modifier = Modifier.weight(1f).height(32.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp, vertical = 0.dp)) {
-                        Text(label, maxLines = 1, overflow = TextOverflow.Clip, fontSize = 13.sp)
-                    }
-                }
-                repeat(3 - rowButtons.size) { Box(Modifier.weight(1f)) }
-            }
-        }
-        OutlinedButton(onClick = { c.clipboardToInbox() }, modifier = Modifier.fillMaxWidth().height(32.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp, vertical = 0.dp)) { Text("Clipboard to Inbox (or drop files here)", fontSize = 13.sp) }
-        TotalsStrip(c, tick)
-        val results = hits
-        if (results == null) {
-            TabRow(selectedTabIndex = tab) {
-                listOf("Tables", "Today (${todayRows.size})", "Due (${dueRows.size})", "Quick").forEachIndexed { i, label ->
-                    Tab(selected = tab == i, onClick = { tab = i }, text = { Text(label, fontSize = 13.sp, maxLines = 1) })
-                }
-            }
-        } else {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("Results for \"${search.trim()}\" (${results.size})", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                TextButton(onClick = { hits = null }) { Text("Clear") }
-            }
-        }
-        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            if (results != null) {
-                if (results.isEmpty()) Text("Nothing found.", style = MaterialTheme.typography.bodySmall)
-                results.forEach { h ->
-                    Column(Modifier.fillMaxWidth().clickable { c.openRequest.value = h.tableId; c.showMain.value++ }.padding(vertical = 4.dp)) {
-                        Text(h.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(h.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-            } else if (tab == 0) {
-                if (tables.isEmpty()) Text("No tables yet.")
-                tables.chunked(3).forEach { rowTables ->
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        rowTables.forEach { t ->
-                            Card(Modifier.weight(1f).height(54.dp).clickable { c.openRequest.value = t.id; c.showMain.value++ }) {
-                                Column(Modifier.padding(6.dp)) {
-                                    Text(t.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
-                                    Text("${t.rows} rows", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                            }
-                        }
-                        repeat(3 - rowTables.size) { Box(Modifier.weight(1f)) }
-                    }
-                }
-            } else if (tab == 3) {
-                QuickTab(c)
-            } else if (tab == 1) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("All", "Added today", "Dated today").forEachIndexed { i, label ->
-                        androidx.compose.material3.FilterChip(selected = todayFilter == i, onClick = { todayFilter = i }, label = { Text(label, fontSize = 12.sp) })
-                    }
-                }
-                val shownToday = todayRows.filter {
-                    when (todayFilter) { 1 -> it.createdDate == todayDate; 2 -> todayDate in it.dates; else -> true }
-                }
-                if (shownToday.isEmpty()) Text("Nothing here today.", style = MaterialTheme.typography.bodySmall)
-                shownToday.forEach { r ->
-                    val reasons = listOfNotNull(
-                        r.createdAt?.takeIf { r.createdDate == todayDate }?.let { "added " + java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("h:mm a", java.util.Locale.ENGLISH)).lowercase() },
-                        if (todayDate in r.dates) "dated today" else null,
-                    )
-                    DatedItem(c, r, reasons.joinToString(" · "), late = false)
-                }
-            } else {
-                if (dueRows.isEmpty()) Text("Nothing is due.", style = MaterialTheme.typography.bodySmall)
-                dueRows.forEach { r ->
-                    val days = java.time.temporal.ChronoUnit.DAYS.between(r.first ?: todayDate, todayDate)
-                    DatedItem(c, r, if (days <= 0) "due today" else if (days == 1L) "1 day overdue" else "$days days overdue", late = days > 0)
-                }
-            }
-        }
-        SyncLight(c, linked)
-        }
-        // The same toast as in the main window, so the person sees "Saved to Inbox".
-        val toast = c.toast.value
-        if (toast != null) {
-            LaunchedEffect(toast) {
-                delay(toast.seconds * 1000L)
-                if (c.toast.value === toast) c.toast.value = null
-            }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(toast.text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
-                if (toast.actionLabel != null && toast.action != null) {
-                    TextButton(onClick = { toast.action.invoke(); c.toast.value = null }) { Text(toast.actionLabel) }
-                }
-            }
-        }
-    }
 
     more?.let { m ->
         AlertDialog(
@@ -804,5 +683,67 @@ fun PanelContent(c: Controller, forceFull: Boolean = false) {
                 TextButton(onClick = { active.stop(); recorder = null; backToMore(false) }) { Text("Cancel") }
             },
         )
+    }
+
+    return CaptureTools(actions, dropTarget)
+}
+
+// ----- Today / Due / Quick (shown in the flyouts) -----
+
+class DatedState(val today: List<DatedRow>, val due: List<DatedRow>)
+
+@Composable
+fun rememberDated(c: Controller, tick: Long): DatedState {
+    val todayDate = java.time.LocalDate.now()
+    // Scanned off the UI thread, a moment after the last change, so big tables do not make the window stutter.
+    val dated by produceState(emptyList<DatedRow>(), tick) {
+        delay(300)
+        value = withContext(Dispatchers.Default) { datedRows(c) }
+    }
+    val today = remember(dated) {
+        dated.filter { todayDate in it.dates || it.createdDate == todayDate }
+            .sortedWith(compareByDescending<DatedRow> { it.createdAt ?: 0L }.thenBy { it.title })
+    }
+    val due = remember(dated) { dated.filter { !it.done && (it.first ?: java.time.LocalDate.MAX) <= todayDate }.sortedBy { it.first } }
+    return DatedState(today, due)
+}
+
+/** [tab] 1 = Today, 2 = Due, 3 = Quick (totals and templates). */
+@Composable
+fun FlyoutContent(c: Controller, tab: Int, dated: DatedState, tick: Long) {
+    val todayDate = java.time.LocalDate.now()
+    var todayFilter by remember { mutableStateOf(0) }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        when (tab) {
+            1 -> {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("All", "Added today", "Dated today").forEachIndexed { i, label ->
+                        androidx.compose.material3.FilterChip(selected = todayFilter == i, onClick = { todayFilter = i }, label = { Text(label, fontSize = 12.sp) })
+                    }
+                }
+                val shown = dated.today.filter {
+                    when (todayFilter) { 1 -> it.createdDate == todayDate; 2 -> todayDate in it.dates; else -> true }
+                }
+                if (shown.isEmpty()) Text("Nothing here today.", style = MaterialTheme.typography.bodySmall)
+                shown.forEach { r ->
+                    val reasons = listOfNotNull(
+                        r.createdAt?.takeIf { r.createdDate == todayDate }?.let { "added " + java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("h:mm a", java.util.Locale.ENGLISH)).lowercase() },
+                        if (todayDate in r.dates) "dated today" else null,
+                    )
+                    DatedItem(c, r, reasons.joinToString(" \u00B7 "), late = false)
+                }
+            }
+            2 -> {
+                if (dated.due.isEmpty()) Text("Nothing is due.", style = MaterialTheme.typography.bodySmall)
+                dated.due.forEach { r ->
+                    val days = java.time.temporal.ChronoUnit.DAYS.between(r.first ?: todayDate, todayDate)
+                    DatedItem(c, r, if (days <= 0) "due today" else if (days == 1L) "1 day overdue" else "$days days overdue", late = days > 0)
+                }
+            }
+            else -> {
+                TotalsStrip(c, tick)
+                QuickTab(c)
+            }
+        }
     }
 }

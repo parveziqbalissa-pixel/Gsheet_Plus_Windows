@@ -59,6 +59,17 @@ class Controller(private val scope: CoroutineScope) {
     val panelTarget = mutableStateOf<Long?>(if (settings.panelRemember) settings.panelTargetId else null)
     val panelRemember = mutableStateOf(settings.panelRemember)
     val panelInApp = mutableStateOf(settings.panelInApp)
+    /** Text in the command bar at the top of the table list (search, or "/" for actions). */
+    val omni = mutableStateOf("")
+    /** Raised to put the cursor in the command bar. */
+    val focusSearch = mutableStateOf(0)
+    val mini = mutableStateOf(settings.miniMode)
+
+    fun setMini(on: Boolean) {
+        mini.value = on
+        settings.miniMode = on
+        settings.save()
+    }
 
     fun setPanelInApp(on: Boolean) {
         panelInApp.value = on
@@ -109,7 +120,7 @@ class Controller(private val scope: CoroutineScope) {
 
     /** (Re)registers the global shortcut that shows or hides the panel. */
     fun applyShortcut() {
-        shortcutError.value = GlobalHotKey.register(panelShortcut.value) { panelOpen.value = !panelOpen.value }
+        shortcutError.value = GlobalHotKey.register(panelShortcut.value) { showMain.value++; focusSearch.value++ }
     }
 
     fun setPanelShortcut(value: String) {

@@ -6,6 +6,12 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.ui.unit.sp
+import androidx.compose.material.icons.outlined.Menu
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -117,18 +123,8 @@ fun App(c: Controller) {
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when (val s = screen) {
-                Screen.Tables -> androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
-                    val showPane = c.panelInApp.value && maxWidth >= 900.dp
-                    Row(Modifier.fillMaxSize()) {
-                        Box(Modifier.weight(1f).fillMaxHeight()) {
-                            TableListScreen(c, onOpen = ::openTable, onLink = { screen = Screen.Link }, onSettings = { screen = Screen.Settings })
-                        }
-                        if (showPane) {
-                            androidx.compose.material3.VerticalDivider()
-                            // The same panel as the floating one: clocks, markets, search, capture buttons, Today / Due / Quick.
-                            Box(Modifier.width(380.dp).fillMaxHeight()) { PanelContent(c, forceFull = true) }
-                        }
-                    }
+                Screen.Tables -> TablesShell(c) {
+                    TableListScreen(c, onOpen = ::openTable, onLink = { screen = Screen.Link }, onSettings = { screen = Screen.Settings })
                 }
                 Screen.Settings -> SettingsScreen(c, onBack = { screen = Screen.Tables }, onAbout = { screen = Screen.About })
                 Screen.About -> AboutScreen(c, onBack = { screen = Screen.Settings })
@@ -148,7 +144,7 @@ private fun TableListScreen(c: Controller, onOpen: (Long) -> Unit, onLink: () ->
         onDispose { stop() }
     }
     val tables = remember(tick) { c.ws.summaries() }
-    var search by remember { mutableStateOf("") }
+    var search by c.omni
     LaunchedEffect(c.searchRequest.value) {
         c.searchRequest.value?.let { search = it; c.searchRequest.value = null }
     }
@@ -170,34 +166,47 @@ private fun TableListScreen(c: Controller, onOpen: (Long) -> Unit, onLink: () ->
     var viewMenu by remember { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Gsheet_Plus", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
-            OutlinedTextField(value = search, onValueChange = { search = it }, placeholder = { Text("Search tables, tags, cell text") }, singleLine = true, modifier = Modifier.width(260.dp))
-            Button(onClick = { creating = true }) { Text("New table") }
-            Button(onClick = onLink) { Text("Open Google Sheet") }
-            Box {
-                TextButton(onClick = { viewMenu = true }) { Text("View ▾") }
-                DropdownMenu(expanded = viewMenu, onDismissRequest = { viewMenu = false }) {
-                    Text("Show as", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
-                    TableViews.forEach { (key, label) ->
-                        DropdownMenuItem(text = { Text((if (c.tableView.value == key) "✓ " else "    ") + label) }, onClick = { viewMenu = false; c.setTableLook(view = key) })
-                    }
-                    HorizontalDivider()
-                    Text("Sort by", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
-                    TableSorts.forEach { (key, label) ->
-                        DropdownMenuItem(text = { Text((if (c.tableSort.value == key) "✓ " else "    ") + label) }, onClick = { viewMenu = false; c.setTableLook(sort = key) })
-                    }
-                    HorizontalDivider()
-                    Row {
-                        TextButton(onClick = { c.setTableLook(zoom = c.tableZoom.value - 0.15f) }) { Text("−  Smaller") }
-                        TextButton(onClick = { c.setTableLook(zoom = c.tableZoom.value + 0.15f) }) { Text("+  Bigger") }
+        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val wide = maxWidth >= 1000.dp
+            Row(Modifier.fillMaxWidth().height(44.dp).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Gsheet_Plus", style = MaterialTheme.typography.titleMedium, maxLines = 1, softWrap = false)
+                Omnibar(c, Modifier.weight(1f).widthIn(max = 420.dp))
+                WorldChip(c)
+                SaveToPicker(c, tick)
+                Button(onClick = { creating = true }, modifier = Modifier.height(30.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 0.dp)) { Text("+ New", fontSize = 13.sp) }
+                if (wide) {
+                    TextButton(onClick = onLink) { Text("Open Sheet") }
+                    TextButton(onClick = { binOpen = true }) { Text("Bin") }
+                    TextButton(onClick = onSettings) { Text("Settings") }
+                }
+                TextButton(onClick = { c.setMini(!c.mini.value) }) { Text(if (c.mini.value) "Full" else "Mini") }
+                Box {
+                    IconButton(onClick = { viewMenu = true }) { Icon(androidx.compose.material.icons.Icons.Outlined.Menu, contentDescription = "Menu") }
+                    DropdownMenu(expanded = viewMenu, onDismissRequest = { viewMenu = false }) {
+                        if (!wide) {
+                            DropdownMenuItem(text = { Text("Open Google Sheet") }, onClick = { viewMenu = false; onLink() })
+                            DropdownMenuItem(text = { Text("Bin") }, onClick = { viewMenu = false; binOpen = true })
+                            DropdownMenuItem(text = { Text("Settings") }, onClick = { viewMenu = false; onSettings() })
+                            HorizontalDivider()
+                        }
+                        if (c.hasPin.value) DropdownMenuItem(text = { Text("Lock") }, onClick = { viewMenu = false; c.lockNow() })
+                        Text("Show as", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
+                        TableViews.forEach { (key, label) ->
+                            DropdownMenuItem(text = { Text((if (c.tableView.value == key) "✓ " else "    ") + label) }, onClick = { viewMenu = false; c.setTableLook(view = key) })
+                        }
+                        HorizontalDivider()
+                        Text("Sort by", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
+                        TableSorts.forEach { (key, label) ->
+                            DropdownMenuItem(text = { Text((if (c.tableSort.value == key) "✓ " else "    ") + label) }, onClick = { viewMenu = false; c.setTableLook(sort = key) })
+                        }
+                        HorizontalDivider()
+                        Row {
+                            TextButton(onClick = { c.setTableLook(zoom = c.tableZoom.value - 0.15f) }) { Text("−  Smaller") }
+                            TextButton(onClick = { c.setTableLook(zoom = c.tableZoom.value + 0.15f) }) { Text("+  Bigger") }
+                        }
                     }
                 }
             }
-            TextButton(onClick = { binOpen = true }) { Text("Bin") }
-            if (c.hasPin.value) TextButton(onClick = { c.lockNow() }) { Text("Lock") }
-            TextButton(onClick = { c.panelOpen.value = true }) { Text("Panel") }
-            TextButton(onClick = onSettings) { Text("Settings") }
         }
         HorizontalDivider()
         if (allTags.isNotEmpty()) {
@@ -429,24 +438,17 @@ private fun SettingsScreen(c: Controller, onBack: () -> Unit, onAbout: () -> Uni
         }
         Text("New pictures are shrunk before they are saved and uploaded, so they take much less space. Videos are added as they are (this PC does not shrink videos).", style = MaterialTheme.typography.bodySmall)
         HorizontalDivider()
-        Text("Panel shortcut and mode", style = MaterialTheme.typography.titleMedium)
-        Text("Press the shortcut anywhere in Windows to show or hide the panel.", style = MaterialTheme.typography.bodySmall)
+        Text("Shortcut", style = MaterialTheme.typography.titleMedium)
+        Text("Press the shortcut anywhere in Windows to bring Gsheet_Plus to the front with the search bar ready.", style = MaterialTheme.typography.bodySmall)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             GlobalHotKey.choices.forEach { choice ->
                 FilterChip(selected = c.panelShortcut.value == choice, onClick = { c.setPanelShortcut(choice) }, label = { Text(choice) })
             }
         }
         c.shortcutError.value?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(selected = c.panelInApp.value, onClick = { c.setPanelInApp(!c.panelInApp.value) }, label = { Text("Show the panel inside this window (wide windows)") })
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(selected = !c.panelCompact.value, onClick = { c.setPanelCompact(false) }, label = { Text("Full panel") })
-            FilterChip(selected = c.panelCompact.value, onClick = { c.setPanelCompact(true) }, label = { Text("Compact strip") })
-        }
         HorizontalDivider()
         Text("Panel tables", style = MaterialTheme.typography.titleMedium)
-        Text("The floating panel (tray icon > Open panel, or the Panel button) shows the tables you tick here, in the order you tick them. Tick 4 and it shows 4; tick 10 and it shows 10. Nothing ticked: pinned tables first, then the most recent.", style = MaterialTheme.typography.bodySmall)
+        Text("These tables are kept for the quick tools. Tick the ones you use most.", style = MaterialTheme.typography.bodySmall)
         val panelPick = c.panelTables.value
         val allTables = remember(panelPick) { c.ws.summaries() }
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
