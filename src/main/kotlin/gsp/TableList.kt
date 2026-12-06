@@ -66,6 +66,8 @@ fun sortSummaries(list: List<Workspace.Summary>, sort: String): List<Workspace.S
     return list.sortedWith(compareByDescending<Workspace.Summary> { it.pinned }.then(order))
 }
 
+private fun rowsText(n: Int): String = if (n == 1) "1 row" else "$n rows"
+
 private fun day(millis: Long): String = if (millis <= 0) "-" else SimpleDateFormat("d MMM yyyy", Locale.getDefault()).format(Date(millis))
 
 private fun scaled(base: TextUnit, zoom: Float): TextUnit = (base.value * zoom).sp
@@ -90,7 +92,7 @@ fun TablesBody(
         "SMALL", "BIG" -> {
             val big = view == "BIG"
             LazyVerticalGrid(
-                columns = GridCells.Adaptive(((if (big) 230 else 150) * zoom).dp),
+                columns = GridCells.Adaptive(((if (big) 230 else 190) * zoom).dp),
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(12.dp),
             ) {
@@ -98,7 +100,7 @@ fun TablesBody(
                     Surface(
                         shape = RoundedCornerShape(12.dp),
                         color = MaterialTheme.colorScheme.surfaceVariant,
-                        modifier = Modifier.padding(6.dp).fillMaxWidth().clickable { onOpen(t) },
+                        modifier = Modifier.padding(6.dp).fillMaxWidth().then(if (big) Modifier else Modifier.height((92 * zoom).dp)).clickable { onOpen(t) },
                     ) {
                         Column(Modifier.padding(10.dp)) {
                             if (big) {
@@ -122,7 +124,7 @@ fun TablesBody(
                                         fontSize = scaled(if (big) title.fontSize else MaterialTheme.typography.bodyMedium.fontSize, zoom),
                                         fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis,
                                     )
-                                    Text("${t.rows} rows" + if (t.linked) " · Sheet" else "", fontSize = scaled(small.fontSize, zoom), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(rowsText(t.rows) + if (t.linked) " · Sheet" else "", fontSize = scaled(small.fontSize, zoom), color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     if (t.tags.isNotEmpty()) Text(t.tags.joinToString("  ") { "#$it" }, fontSize = scaled(small.fontSize, zoom), maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.primary)
                                 }
                                 menu(t)
@@ -153,7 +155,7 @@ fun TablesBody(
                             Text((if (t.pinned) "📌 " else "") + t.name, fontSize = text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(wName).padding(horizontal = 8.dp))
                             Text(day(t.createdAt), fontSize = text, modifier = Modifier.width(wDate).padding(horizontal = 8.dp))
                             Text(day(t.updatedAt), fontSize = text, modifier = Modifier.width(wDate).padding(horizontal = 8.dp))
-                            Text("${t.rows} rows · ${t.columns} cols", fontSize = text, modifier = Modifier.width(wSize).padding(horizontal = 8.dp))
+                            Text("${rowsText(t.rows)} · ${t.columns} cols", fontSize = text, modifier = Modifier.width(wSize).padding(horizontal = 8.dp))
                             Text((if (t.linked) "Google Sheet" else "This PC") + (if (t.tags.isNotEmpty()) " " + t.tags.joinToString(" ") { "#$it" } else ""), fontSize = text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(wWhere).padding(horizontal = 8.dp))
                             menu(t)
                         }
@@ -170,7 +172,7 @@ fun TablesBody(
                 ) {
                     Column(Modifier.weight(1f)) {
                         Text((if (t.pinned) "📌 " else "") + t.name, fontSize = scaled(title.fontSize, zoom), fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("${t.rows} rows, ${t.columns} columns" + (if (t.linked) " · linked to Google Sheet" else "") + (if (t.tags.isNotEmpty()) "  ·  " + t.tags.joinToString(" ") { "#$it" } else ""), fontSize = scaled(small.fontSize, zoom), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("${rowsText(t.rows)}, ${t.columns} columns" + (if (t.linked) " · linked to Google Sheet" else "") + (if (t.tags.isNotEmpty()) "  ·  " + t.tags.joinToString(" ") { "#$it" } else ""), fontSize = scaled(small.fontSize, zoom), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     menu(t)
                 }

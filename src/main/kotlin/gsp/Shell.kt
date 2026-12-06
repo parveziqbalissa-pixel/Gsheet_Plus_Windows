@@ -89,11 +89,12 @@ fun TablesShell(c: Controller, content: @Composable () -> Unit) {
     val dated = rememberDated(c, tick)
     val linked = remember(tick) { c.ws.linkedTableIds() }
     var flyout by remember { mutableStateOf(0) }
+    var dockWide by remember { mutableStateOf(false) }
     CompositionLocalProvider(LocalCaptureTools provides tools) {
         Box(Modifier.fillMaxSize().dragAndDropTarget(shouldStartDragAndDrop = { true }, target = tools.dropTarget)) {
             Column(Modifier.fillMaxSize()) {
                 Row(Modifier.weight(1f).fillMaxWidth()) {
-                    Dock(tools)
+                    Dock(tools, dockWide) { dockWide = !dockWide }
                     VerticalDivider()
                     Box(Modifier.weight(1f).fillMaxHeight()) { content() }
                     VerticalDivider()
@@ -104,7 +105,7 @@ fun TablesShell(c: Controller, content: @Composable () -> Unit) {
             }
             if (flyout != 0) {
                 // A see-through layer closes the flyout when the person clicks the tables.
-                Box(Modifier.fillMaxSize().clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) { flyout = 0 })
+                Box(Modifier.fillMaxSize().padding(end = 30.dp).clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) { flyout = 0 })
                 Surface(
                     Modifier.align(Alignment.CenterEnd).padding(end = 30.dp).width(340.dp).fillMaxHeight(),
                     shadowElevation = 8.dp, tonalElevation = 2.dp,
@@ -129,21 +130,37 @@ fun TablesShell(c: Controller, content: @Composable () -> Unit) {
 /** Capture tools as icons; hovering shows the name and the "/" command. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Dock(tools: CaptureTools) {
+private fun Dock(tools: CaptureTools, wide: Boolean, onToggle: () -> Unit) {
     Column(
-        Modifier.width(44.dp).fillMaxHeight().background(MaterialTheme.colorScheme.surfaceVariant).verticalScroll(rememberScrollState()).padding(vertical = 6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp),
+        Modifier.width(if (wide) 168.dp else 44.dp).fillMaxHeight().background(MaterialTheme.colorScheme.surfaceVariant).verticalScroll(rememberScrollState()).padding(vertical = 6.dp, horizontal = 4.dp),
+        horizontalAlignment = if (wide) Alignment.Start else Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
+        Box(
+            Modifier.height(28.dp).then(if (wide) Modifier.fillMaxWidth() else Modifier.width(36.dp)).clickable { onToggle() },
+            contentAlignment = if (wide) Alignment.CenterEnd else Alignment.Center,
+        ) {
+            Text(if (wide) "\u00AB  Hide names" else "\u00BB", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 6.dp))
+        }
         tools.actions.forEach { a ->
-            TooltipArea(
-                tooltip = {
-                    Surface(shape = RoundedCornerShape(6.dp), color = MaterialTheme.colorScheme.inverseSurface) {
-                        Text("${a.label}   ${a.slash}", color = MaterialTheme.colorScheme.inverseOnSurface, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
-                    }
-                },
-                delayMillis = 300,
-            ) {
-                IconButton(onClick = a.run, modifier = Modifier.size(36.dp)) { Icon(a.icon, contentDescription = a.label, modifier = Modifier.size(20.dp)) }
+            if (wide) {
+                Row(
+                    Modifier.fillMaxWidth().height(36.dp).clickable { a.run() }.padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Icon(a.icon, contentDescription = a.label, modifier = Modifier.size(20.dp))
+                    Text(a.label, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            } else {
+                TooltipArea(
+                    tooltip = {
+                        Surface(shape = RoundedCornerShape(6.dp), color = MaterialTheme.colorScheme.inverseSurface) {
+                            Text("${a.label}   ${a.slash}", color = MaterialTheme.colorScheme.inverseOnSurface, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+                        }
+                    },
+                    delayMillis = 300,
+                ) {
+                    IconButton(onClick = a.run, modifier = Modifier.size(36.dp)) { Icon(a.icon, contentDescription = a.label, modifier = Modifier.size(20.dp)) }
+                }
             }
         }
     }
@@ -173,7 +190,7 @@ private fun EdgeTabs(dated: DatedState, selected: Int, onPick: (Int) -> Unit) {
 
 /** One bar for searching tables and cell text; type "/" to see and run the capture actions. Ctrl+K reaches it. */
 @Composable
-fun Omnibar(c: Controller, modifier: Modifier = Modifier) {
+fun Omnibar(c: Controller, modifier: Modifier = Modifier, onEnter: () -> Unit = {}) {
     val tools = LocalCaptureTools.current
     var text by c.omni
     val focus = remember { FocusRequester() }
@@ -199,6 +216,9 @@ fun Omnibar(c: Controller, modifier: Modifier = Modifier) {
                     modifier = Modifier.fillMaxWidth().focusRequester(focus).onPreviewKeyEvent { e ->
                         if (e.type == KeyEventType.KeyDown && e.key == Key.Enter && slash) {
                             matches.firstOrNull()?.let { text = ""; it.run() }
+                            true
+                        } else if (e.type == KeyEventType.KeyDown && e.key == Key.Enter && text.isNotBlank()) {
+                            onEnter()
                             true
                         } else if (e.type == KeyEventType.KeyDown && e.key == Key.Escape && text.isNotEmpty()) {
                             text = ""

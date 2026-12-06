@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -170,9 +171,9 @@ private fun TableListScreen(c: Controller, onOpen: (Long) -> Unit, onLink: () ->
             val wide = maxWidth >= 1000.dp
             Row(Modifier.fillMaxWidth().height(44.dp).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("Gsheet_Plus", style = MaterialTheme.typography.titleMedium, maxLines = 1, softWrap = false)
-                Omnibar(c, Modifier.weight(1f).widthIn(max = 420.dp))
+                Box(Modifier.weight(1f)) { Omnibar(c, Modifier.widthIn(max = 480.dp), onEnter = { shown.firstOrNull()?.let { onOpen(it.id) } }) }
                 WorldChip(c)
-                SaveToPicker(c, tick)
+                SaveToPicker(c, tick, Modifier)
                 Button(onClick = { creating = true }, modifier = Modifier.height(30.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 0.dp)) { Text("+ New", fontSize = 13.sp) }
                 if (wide) {
                     TextButton(onClick = onLink) { Text("Open Sheet") }
@@ -243,7 +244,7 @@ private fun TableListScreen(c: Controller, onOpen: (Long) -> Unit, onLink: () ->
             menu = { t ->
                 var menu by remember { mutableStateOf(false) }
                 Box {
-                    TextButton(onClick = { menu = true }) { Text("⋮") }
+                    IconButton(onClick = { menu = true }, modifier = Modifier.size(28.dp)) { Text("⋮") }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         DropdownMenuItem(text = { Text(if (t.pinned) "Unpin" else "Pin to top") }, onClick = { menu = false; c.ws.setPinned(t.id, !t.pinned) })
                         DropdownMenuItem(text = { Text("Rename") }, onClick = { menu = false; renaming = t.id })
@@ -446,22 +447,6 @@ private fun SettingsScreen(c: Controller, onBack: () -> Unit, onAbout: () -> Uni
             }
         }
         c.shortcutError.value?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-        HorizontalDivider()
-        Text("Panel tables", style = MaterialTheme.typography.titleMedium)
-        Text("These tables are kept for the quick tools. Tick the ones you use most.", style = MaterialTheme.typography.bodySmall)
-        val panelPick = c.panelTables.value
-        val allTables = remember(panelPick) { c.ws.summaries() }
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            allTables.forEach { t ->
-                val index = panelPick.indexOf(t.id)
-                FilterChip(
-                    selected = index >= 0,
-                    onClick = { c.setPanelTables(if (index >= 0) panelPick - t.id else panelPick + t.id) },
-                    label = { Text(if (index >= 0) "${index + 1}.  ${t.name}" else t.name) },
-                )
-            }
-        }
-        if (panelPick.isNotEmpty()) TextButton(onClick = { c.setPanelTables(emptyList()) }) { Text("Back to automatic") }
         HorizontalDivider()
         Text("Report letterhead", style = MaterialTheme.typography.titleMedium)
         val header = c.reportHeader.value

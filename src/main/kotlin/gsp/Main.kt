@@ -43,7 +43,7 @@ import java.io.File
 import java.nio.file.Path
 
 object Version {
-    const val NAME = "0.39.1"
+    const val NAME = "0.40.1"
 }
 
 /** Writes what went wrong to Gsheet_Plus_crash.log in the user folder and tells the person, instead of failing silently. */

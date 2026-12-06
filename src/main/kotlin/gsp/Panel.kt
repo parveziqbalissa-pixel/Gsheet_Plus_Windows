@@ -170,11 +170,11 @@ class MoreRow(val tableId: Long, val rowId: Long, val added: Int)
 
 /** "Save to: Inbox" with a menu of all tables; the choice is used by every capture from the panel. */
 @Composable
-internal fun SaveToPicker(c: Controller, tick: Long) {
+internal fun SaveToPicker(c: Controller, tick: Long, modifier: Modifier = Modifier.fillMaxWidth()) {
     var open by remember { mutableStateOf(false) }
     val tables = remember(tick, open) { c.ws.summaries() }
     val chosen = c.panelTarget.value?.let { id -> tables.firstOrNull { it.id == id } }
-    Row(Modifier.fillMaxWidth().height(26.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier.height(26.dp), verticalAlignment = Alignment.CenterVertically) {
         Text("Save to:", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Box {
             TextButton(onClick = { open = true }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp, vertical = 0.dp), modifier = Modifier.height(26.dp)) {
